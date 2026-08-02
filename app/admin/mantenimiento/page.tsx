@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
 
+
 // --- Interfaces ---
 interface ISparePart {
     name: string;
@@ -27,6 +28,7 @@ interface IOperator {
 
 interface IMaintenance {
     _id: string;
+    maintenanceId?: string; // <-- Generado por el Hook pre-save de Mongoose
     product: { _id: string; code: string; name: string; category?: string };
     operator: string;
     date: string;
@@ -65,7 +67,6 @@ const SignaturePadCard = ({ title, onSaveSignature, onClearSignature }: Signatur
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
-        // Ajustar resolución del canvas
         canvas.width = canvas.parentElement?.clientWidth || 300;
         canvas.height = 120;
         ctx.strokeStyle = "#000000";
@@ -73,7 +74,6 @@ const SignaturePadCard = ({ title, onSaveSignature, onClearSignature }: Signatur
         ctx.lineCap = "round";
     }, []);
 
-    // Coordenadas táctiles/mouse
     const getPos = (e: any) => {
         const canvas = canvasRef.current;
         if (!canvas) return { x: 0, y: 0 };
@@ -376,7 +376,7 @@ export default function MantenimientoPage() {
                 setEndTime('');
                 setSignatureOperatorUrl('');
                 setSignatureSupervisorUrl('');
-                setSigResetKey(prev => prev + 1); // Reinicia cards de firma
+                setSigResetKey(prev => prev + 1);
                 fetchMaintenance();
             } else {
                 const err = await res.json();
@@ -393,7 +393,8 @@ export default function MantenimientoPage() {
         if (maintenanceList.length === 0) return alert("No hay registros para exportar");
 
         const dataToExport = maintenanceList.map(m => ({
-            "Código": m.product?.code || 'N/A',
+            "ID Mantenimiento": m.maintenanceId || 'N/A',
+            "Código Equipo": m.product?.code || 'N/A',
             "Equipo/Herramienta": m.product?.name || '---',
             "Operador": m.operator || 'Sin Asignar',
             "Fecha": new Date(m.date).toLocaleDateString('es-MX'),
@@ -468,7 +469,7 @@ export default function MantenimientoPage() {
             <div className="px-6 lg:px-10 max-w-[1600px] mx-auto">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
                     
-                    {/* --- FORMULARIO COMPLETO DE MANTENIMIENTO --- */}
+                    {/* --- FORMULARIO DE MANTENIMIENTO --- */}
                     <div className="lg:col-span-6 bg-white p-6 lg:p-8 rounded-2xl shadow-sm border border-gray-100">
                         <div className="flex items-center gap-3 mb-6 pb-4 border-b border-gray-100">
                             <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
@@ -746,7 +747,7 @@ export default function MantenimientoPage() {
 
                             <hr className="border-gray-100" />
 
-                            {/* 6. Estado Final y CARDS DE FIRMA DIGITAL */}
+                            {/* 6. Estado Final y FIRMAS */}
                             <div className="space-y-4">
                                 <h3 className="text-xs font-black text-blue-600 uppercase tracking-widest flex items-center gap-2">
                                     <Icon icon="solar:verified-check-bold" /> 6. Estado Final y Firmas Digitales
@@ -765,7 +766,6 @@ export default function MantenimientoPage() {
                                     </select>
                                 </div>
 
-                                {/* CARDS DE FIRMA CON CANVAS */}
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
                                     <SignaturePadCard
                                         key={`op-${sigResetKey}`}
@@ -794,7 +794,7 @@ export default function MantenimientoPage() {
                         </form>
                     </div>
 
-                    {/* --- TABLA / HISTORIAL DE REPORTES --- */}
+                    {/* --- HISTORIAL DE REPORTES --- */}
                     <div className="lg:col-span-6 bg-white p-6 lg:p-8 rounded-2xl shadow-sm border border-gray-100">
                         <div className="flex justify-between items-center mb-6 pb-4 border-b border-gray-100">
                             <div>
@@ -813,7 +813,7 @@ export default function MantenimientoPage() {
                             <table className="w-full text-left text-sm">
                                 <thead>
                                     <tr className="text-[10px] text-gray-400 uppercase tracking-widest border-b border-gray-50">
-                                        <th className="py-3 font-bold">Equipo</th>
+                                        <th className="py-3 font-bold">ID / Equipo</th>
                                         <th className="py-3">Área/Tipo</th>
                                         <th className="py-3">Técnico</th>
                                         <th className="py-3">Firmas</th>
@@ -823,8 +823,12 @@ export default function MantenimientoPage() {
                                 <tbody className="divide-y divide-gray-50">
                                     {maintenanceList.map((m) => (
                                         <tr key={m._id} className="hover:bg-blue-50/50 transition-colors">
+                                            {/* RENDER DEL MNT-XXXX EN LA TABLA */}
                                             <td className="py-4">
-                                                <p className="font-black text-gray-800 text-xs">{m.product?.code || 'S/N'}</p>
+                                                <span className="text-[10px] font-black text-blue-600 block tracking-wider">
+                                                    {m.maintenanceId || 'MNT-0000'}
+                                                </span>
+                                                <p className="font-bold text-gray-800 text-xs">{m.product?.code || 'S/N'}</p>
                                                 <p className="text-[10px] text-gray-500 truncate max-w-[120px]">{m.product?.name || 'Equipo'}</p>
                                             </td>
 
@@ -842,7 +846,6 @@ export default function MantenimientoPage() {
                                                 <span className="text-[9px] text-gray-400">{m.totalTime}</span>
                                             </td>
 
-                                            {/* MOSTRAR IMÁGENES DE LAS FIRMAS EN LA TABLA */}
                                             <td className="py-4">
                                                 <div className="flex items-center gap-2">
                                                     {m.signatureOperatorUrl ? (

@@ -54,6 +54,7 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Producto no encontrado" }, { status: 404 });
         }
 
+        // Al ejecutar Maintenance.create, se ejecuta automáticamente MaintenanceSchema.pre("save")
         const newMaintenance = await Maintenance.create({
             product: productId,
             operator,

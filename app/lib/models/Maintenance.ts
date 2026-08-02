@@ -8,6 +8,9 @@ const SparePartSchema = new Schema({
 
 const MaintenanceSchema = new Schema(
     {
+        // --- ID AUTOMÁTICO (MNT-XXXX) ---
+        maintenanceId: { type: String, unique: true },
+
         product: { type: Schema.Types.ObjectId, ref: "Product", required: true },
         operator: { type: String, required: true },
         date: { type: Date, required: true },
@@ -45,5 +48,23 @@ const MaintenanceSchema = new Schema(
     },
     { timestamps: true }
 );
+
+
+// Generador automático del ID de mantenimiento (MNT-0001, MNT-0002, etc.)
+MaintenanceSchema.pre("save", async function () {
+    if (!this.maintenanceId) {
+        const lastRecord = await (this.constructor as any).findOne({}, {}, { sort: { createdAt: -1 } });
+        let nextNumber = 1;
+
+        if (lastRecord && lastRecord.maintenanceId) {
+            const currentNum = parseInt(lastRecord.maintenanceId.replace("MNT-", ""), 10);
+            if (!isNaN(currentNum)) {
+                nextNumber = currentNum + 1;
+            }
+        }
+
+        this.maintenanceId = `MNT-${String(nextNumber).padStart(4, "0")}`;
+    }
+});
 
 export default models.Maintenance || model("Maintenance", MaintenanceSchema);
