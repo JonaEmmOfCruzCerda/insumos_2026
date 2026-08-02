@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
 
-
 // --- Interfaces ---
 interface ISparePart {
     name: string;
@@ -28,7 +27,7 @@ interface IOperator {
 
 interface IMaintenance {
     _id: string;
-    maintenanceId?: string; // <-- Generado por el Hook pre-save de Mongoose
+    maintenanceId?: string;
     product: { _id: string; code: string; name: string; category?: string };
     operator: string;
     date: string;
@@ -51,16 +50,18 @@ interface IMaintenance {
 // --- Componente Canvas de Firma Individual ---
 interface SignaturePadProps {
     title: string;
+    initialSignatureUrl?: string;
     onSaveSignature: (dataUrl: string) => void;
     onClearSignature: () => void;
 }
 
-const SignaturePadCard = ({ title, onSaveSignature, onClearSignature }: SignaturePadProps) => {
+const SignaturePadCard = ({ title, initialSignatureUrl, onSaveSignature, onClearSignature }: SignaturePadProps) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const [isDrawing, setIsDrawing] = useState(false);
     const [hasSignature, setHasSignature] = useState(false);
     const [isSaved, setIsSaved] = useState(false);
 
+    // Inicializar canvas y cargar firma previa si existe
     useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas) return;
@@ -72,7 +73,19 @@ const SignaturePadCard = ({ title, onSaveSignature, onClearSignature }: Signatur
         ctx.strokeStyle = "#000000";
         ctx.lineWidth = 2;
         ctx.lineCap = "round";
-    }, []);
+
+        // Si se pasa una URL de firma existente, dibujarla en el canvas
+        if (initialSignatureUrl) {
+            const img = new Image();
+            img.src = initialSignatureUrl;
+            img.onload = () => {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                setHasSignature(true);
+                setIsSaved(true);
+            };
+        }
+    }, [initialSignatureUrl]);
 
     const getPos = (e: any) => {
         const canvas = canvasRef.current;
@@ -134,9 +147,7 @@ const SignaturePadCard = ({ title, onSaveSignature, onClearSignature }: Signatur
     };
 
     return (
-        <div className={`p-4 rounded-2xl border transition-all ${
-            isSaved ? 'bg-emerald-50/50 border-emerald-200' : 'bg-gray-50/80 border-gray-200'
-        }`}>
+        <div className={`p-4 rounded-2xl border transition-all ${isSaved ? 'bg-emerald-50/50 border-emerald-200' : 'bg-gray-50/80 border-gray-200'}`}>
             <div className="flex justify-between items-center mb-2">
                 <span className="text-[11px] font-black uppercase text-gray-700 flex items-center gap-1.5">
                     <Icon icon={isSaved ? "solar:verified-check-bold" : "solar:pen-bold"} className={isSaved ? "text-emerald-500" : "text-gray-400"} />
@@ -180,13 +191,12 @@ const SignaturePadCard = ({ title, onSaveSignature, onClearSignature }: Signatur
                     type="button"
                     onClick={confirmSignature}
                     disabled={!hasSignature || isSaved}
-                    className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold transition-all flex items-center justify-center gap-1 ${
-                        isSaved 
-                            ? 'bg-emerald-600 text-white cursor-default' 
-                            : hasSignature 
-                            ? 'bg-blue-600 text-white hover:bg-black shadow-md' 
+                    className={`flex-1 py-1.5 rounded-lg text-[10px] font-bold transition-all flex items-center justify-center gap-1 ${isSaved
+                        ? 'bg-emerald-600 text-white cursor-default'
+                        : hasSignature
+                            ? 'bg-blue-600 text-white hover:bg-black shadow-md'
                             : 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                    }`}
+                        }`}
                 >
                     <Icon icon={isSaved ? "solar:check-circle-bold" : "solar:diskette-bold"} />
                     {isSaved ? 'Confirmada' : 'Confirmar'}
@@ -201,6 +211,9 @@ export default function MantenimientoPage() {
     const [initials, setInitials] = useState("...");
     const [menuOpen, setMenuOpen] = useState(false);
     const [loading, setLoading] = useState(false);
+
+    // Estado para saber si se está editando un registro
+    const [editingId, setEditingId] = useState<string | null>(null);
 
     // Listas desde Backend
     const [maintenanceList, setMaintenanceList] = useState<IMaintenance[]>([]);
@@ -241,23 +254,27 @@ export default function MantenimientoPage() {
     const [startTime, setStartTime] = useState('');
     const [endTime, setEndTime] = useState('');
 
-    // Estado Final y Firmas en formato Base64
+    // Estado Final y Firmas
     const [finalState, setFinalState] = useState<'Operando correctamente' | 'Operando con observaciones' | 'Fuera de servicio'>('Operando correctamente');
     const [signatureOperatorUrl, setSignatureOperatorUrl] = useState('');
     const [signatureSupervisorUrl, setSignatureSupervisorUrl] = useState('');
 
-    // Key para reiniciar los canvas de firma tras enviar
     const [sigResetKey, setSigResetKey] = useState(0);
 
-    // Fetch Data
     const fetchMaintenance = async () => {
         try {
             const res = await fetch('/api/maintenance');
             if (res.ok) {
                 const data = await res.json();
-                setMaintenanceList(data);
+                const list = Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : []);
+                setMaintenanceList(list);
+            } else {
+                setMaintenanceList([]);
             }
-        } catch (err) { console.error(err); }
+        } catch (err) {
+            console.error(err);
+            setMaintenanceList([]);
+        }
     };
 
     const fetchTools = async () => {
@@ -297,7 +314,64 @@ export default function MantenimientoPage() {
         }
     }, []);
 
-    // Handlers
+    const resetForm = () => {
+        setEditingId(null);
+        setSelectedProduct(null);
+        setProductSearch('');
+        setOperator('');
+        setDate(new Date().toISOString().split('T')[0]);
+        setType('Preventivo');
+        setArea('Costura');
+        setReason('');
+        setActivities('');
+        setChecklist([]);
+        setSpareParts([]);
+        setStartTime('');
+        setEndTime('');
+        setFinalState('Operando correctamente');
+        setSignatureOperatorUrl('');
+        setSignatureSupervisorUrl('');
+        setSigResetKey(prev => prev + 1);
+    };
+
+    // Carga los datos de un registro en el formulario para editar
+    const handleEdit = (record: IMaintenance) => {
+        setEditingId(record._id);
+
+        if (record.product) {
+            setSelectedProduct({
+                _id: record.product._id,
+                code: record.product.code,
+                name: record.product.name,
+                stock: 0,
+                category: record.product.category || 'Herramienta'
+            });
+            setProductSearch(`${record.product.code} - ${record.product.name}`);
+        } else {
+            setSelectedProduct(null);
+            setProductSearch('');
+        }
+
+        setOperator(record.operator || '');
+        setDate(record.date ? new Date(record.date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
+        setType(record.type || 'Preventivo');
+        setArea(record.area || 'Costura');
+        setReason(record.reason || '');
+        setActivities(record.activities || '');
+        setChecklist(record.checklist || []);
+        setSpareParts(record.spareParts || []);
+        setStartTime(record.startTime || '');
+        setEndTime(record.endTime || '');
+        setFinalState(record.finalState || 'Operando correctamente');
+
+        setSignatureOperatorUrl(record.signatureOperatorUrl || '');
+        setSignatureSupervisorUrl(record.signatureSupervisorUrl || '');
+
+        setSigResetKey(prev => prev + 1);
+
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
     const handleChecklistToggle = (item: string) => {
         setChecklist(prev =>
             prev.includes(item) ? prev.filter(i => i !== item) : [...prev, item]
@@ -338,48 +412,39 @@ export default function MantenimientoPage() {
 
         setLoading(true);
 
+        const payload = {
+            ...(editingId && { _id: editingId }),
+            productId: selectedProduct._id,
+            operator,
+            date,
+            type,
+            area,
+            reason,
+            activities,
+            checklist,
+            spareParts,
+            startTime,
+            endTime,
+            totalTime: calculateTotalTime(),
+            finalState,
+            signatureOperatorUrl,
+            signatureSupervisorUrl
+        };
+
         try {
             const res = await fetch('/api/maintenance', {
-                method: 'POST',
+                method: editingId ? 'PUT' : 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    productId: selectedProduct._id,
-                    operator,
-                    date,
-                    type,
-                    area,
-                    reason,
-                    activities,
-                    checklist,
-                    spareParts,
-                    startTime,
-                    endTime,
-                    totalTime: calculateTotalTime(),
-                    finalState,
-                    signatureOperatorUrl,
-                    signatureSupervisorUrl
-                }),
+                body: JSON.stringify(payload),
             });
 
             if (res.ok) {
-                alert("Reporte guardado con éxito.");
-                // Reset Form
-                setSelectedProduct(null);
-                setProductSearch('');
-                setOperator('');
-                setReason('');
-                setActivities('');
-                setChecklist([]);
-                setSpareParts([]);
-                setStartTime('');
-                setEndTime('');
-                setSignatureOperatorUrl('');
-                setSignatureSupervisorUrl('');
-                setSigResetKey(prev => prev + 1);
+                alert(editingId ? "Reporte actualizado con éxito." : "Reporte guardado con éxito.");
+                resetForm();
                 fetchMaintenance();
             } else {
                 const err = await res.json();
-                alert(err.error || "Error al registrar mantenimiento");
+                alert(err.error || "Error al procesar el mantenimiento");
             }
         } catch (err) {
             alert("Error de red al intentar guardar.");
@@ -393,15 +458,19 @@ export default function MantenimientoPage() {
 
         const dataToExport = maintenanceList.map(m => ({
             "ID Mantenimiento": m.maintenanceId || 'N/A',
+            "Fecha": m.date ? new Date(m.date).toLocaleDateString('es-MX', { timeZone: 'UTC' }) : 'N/A',
             "Código Equipo": m.product?.code || 'N/A',
             "Equipo/Herramienta": m.product?.name || '---',
-            "Operador": m.operator || 'Sin Asignar',
-            "Fecha": new Date(m.date).toLocaleDateString('es-MX'),
+            "Técnico/Operador": m.operator || 'Sin Asignar',
             "Tipo": m.type,
             "Área": m.area,
-            "Motivo / Falla": m.reason,
+            "Motivo/Falla": m.reason,
             "Actividades Realizadas": m.activities,
-            "Tiempo Intervención": m.totalTime,
+            "Checklist": m.checklist ? m.checklist.join(', ') : 'Ninguno',
+            "Refacciones": m.spareParts ? m.spareParts.map(p => `${p.name} (x${p.quantity})`).join('; ') : 'Ninguna',
+            "Hora Inicio": m.startTime,
+            "Hora Fin": m.endTime,
+            "Tiempo Total": m.totalTime,
             "Estado Final": m.finalState,
             "Firma Operador": m.signatureOperatorUrl ? 'Firmado' : 'Pendiente',
             "Firma Supervisor": m.signatureSupervisorUrl ? 'Firmado' : 'Pendiente'
@@ -465,19 +534,34 @@ export default function MantenimientoPage() {
                 </div>
             </header>
 
-            <div className="px-6 lg:px-10 max-w-[1600px] mx-auto">
+            <div className="px-4 lg:px-8 max-w-[1920px] mx-auto">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-                    
+
                     {/* --- FORMULARIO DE MANTENIMIENTO --- */}
-                    <div className="lg:col-span-6 bg-white p-6 lg:p-8 rounded-2xl shadow-sm border border-gray-100">
-                        <div className="flex items-center gap-3 mb-6 pb-4 border-b border-gray-100">
-                            <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
-                                <Icon icon="solar:clipboard-add-bold" className="text-2xl" />
+                    <div className="lg:col-span-4 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                        <div className="flex items-center justify-between mb-6 pb-4 border-b border-gray-100">
+                            <div className="flex items-center gap-3">
+                                <div className={`p-3 rounded-xl ${editingId ? 'bg-amber-50 text-amber-600' : 'bg-blue-50 text-blue-600'}`}>
+                                    <Icon icon={editingId ? "solar:pen-new-square-bold" : "solar:clipboard-add-bold"} className="text-2xl" />
+                                </div>
+                                <div>
+                                    <h2 className="text-lg font-black text-gray-800 uppercase tracking-tight">
+                                        {editingId ? 'Editar Reporte' : 'Reporte Mantenimiento'}
+                                    </h2>
+                                    <p className="text-[11px] font-semibold text-gray-400">
+                                        {editingId ? 'Modificando registro actual' : 'Captura de datos'}
+                                    </p>
+                                </div>
                             </div>
-                            <div>
-                                <h2 className="text-lg font-black text-gray-800 uppercase tracking-tight">Reporte de Mantenimiento</h2>
-                                <p className="text-[11px] font-semibold text-gray-400">Ingreso completo para base de datos</p>
-                            </div>
+                            {editingId && (
+                                <button
+                                    type="button"
+                                    onClick={resetForm}
+                                    className="px-3 py-1.5 bg-gray-100 text-gray-600 hover:bg-gray-200 rounded-lg text-xs font-bold transition-all"
+                                >
+                                    Cancelar
+                                </button>
+                            )}
                         </div>
 
                         <form onSubmit={handleSubmit} className="space-y-6">
@@ -489,7 +573,6 @@ export default function MantenimientoPage() {
                                 </h3>
 
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    {/* Búsqueda de Producto */}
                                     <div className="relative">
                                         <label className="text-gray-400 text-[10px] font-bold uppercase mb-1 block">Equipo / Herramienta</label>
                                         <input
@@ -524,7 +607,6 @@ export default function MantenimientoPage() {
                                         )}
                                     </div>
 
-                                    {/* Operador / Técnico */}
                                     <div>
                                         <label className="text-gray-400 text-[10px] font-bold uppercase mb-1 block">Técnico / Operador</label>
                                         <select
@@ -540,7 +622,6 @@ export default function MantenimientoPage() {
                                         </select>
                                     </div>
 
-                                    {/* Fecha */}
                                     <div>
                                         <label className="text-gray-400 text-[10px] font-bold uppercase mb-1 block">Fecha</label>
                                         <input
@@ -552,7 +633,6 @@ export default function MantenimientoPage() {
                                         />
                                     </div>
 
-                                    {/* Tipo de Mantenimiento */}
                                     <div>
                                         <label className="text-gray-400 text-[10px] font-bold uppercase mb-1 block">Tipo Mantenimiento</label>
                                         <select
@@ -565,7 +645,6 @@ export default function MantenimientoPage() {
                                         </select>
                                     </div>
 
-                                    {/* Área / Sección */}
                                     <div className="md:col-span-2">
                                         <label className="text-gray-400 text-[10px] font-bold uppercase mb-1 block">Área / Sección</label>
                                         <select
@@ -596,7 +675,7 @@ export default function MantenimientoPage() {
                                         value={reason}
                                         onChange={(e) => setReason(e.target.value)}
                                         className="w-full border border-gray-100 text-gray-800 bg-gray-50 rounded-xl p-3 text-sm outline-none focus:border-blue-300 h-20 resize-none"
-                                        placeholder="Descripción breve del fallo o causa del servicio..."
+                                        placeholder="Descripción breve del fallo..."
                                         required
                                     />
                                 </div>
@@ -607,7 +686,7 @@ export default function MantenimientoPage() {
                                         value={activities}
                                         onChange={(e) => setActivities(e.target.value)}
                                         className="w-full border border-gray-100 text-gray-800 bg-gray-50 rounded-xl p-3 text-sm outline-none focus:border-blue-300 h-20 resize-none"
-                                        placeholder="Detalle de reparación, cambios, desensamble..."
+                                        placeholder="Detalle de reparación..."
                                         required
                                     />
                                 </div>
@@ -615,10 +694,10 @@ export default function MantenimientoPage() {
 
                             <hr className="border-gray-100" />
 
-                            {/* 3. Puntos Verificados (Badges) */}
+                            {/* 3. Checklist */}
                             <div className="space-y-3">
                                 <h3 className="text-xs font-black text-blue-600 uppercase tracking-widest flex items-center gap-2">
-                                    <Icon icon="solar:check-square-bold" /> 3. Puntos Verificados (Checklist)
+                                    <Icon icon="solar:check-square-bold" /> 3. Puntos Verificados
                                 </h3>
 
                                 <div className="flex flex-wrap gap-2 bg-gray-50/80 p-4 rounded-xl border border-gray-100">
@@ -629,11 +708,10 @@ export default function MantenimientoPage() {
                                                 key={idx}
                                                 type="button"
                                                 onClick={() => handleChecklistToggle(item)}
-                                                className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 border active:scale-95 ${
-                                                    isSelected
-                                                        ? 'bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-100'
-                                                        : 'bg-white text-gray-600 border-gray-200 hover:border-blue-300 hover:text-blue-600'
-                                                }`}
+                                                className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 border active:scale-95 ${isSelected
+                                                    ? 'bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-100'
+                                                    : 'bg-white text-gray-600 border-gray-200 hover:border-blue-300 hover:text-blue-600'
+                                                    }`}
                                             >
                                                 <Icon
                                                     icon={isSelected ? "solar:check-circle-bold" : "solar:add-circle-linear"}
@@ -651,16 +729,16 @@ export default function MantenimientoPage() {
                             {/* 4. Refacciones */}
                             <div className="space-y-3">
                                 <h3 className="text-xs font-black text-blue-600 uppercase tracking-widest flex items-center gap-2">
-                                    <Icon icon="solar:box-bold" /> 4. Refacciones / Materiales Utilizados
+                                    <Icon icon="solar:box-bold" /> 4. Refacciones
                                 </h3>
 
                                 <div className="grid grid-cols-12 gap-2">
                                     <input
                                         type="text"
-                                        placeholder="Pieza/Repuesto"
+                                        placeholder="Pieza"
                                         value={partName}
                                         onChange={(e) => setPartName(e.target.value)}
-                                        className="col-span-5 border-b border-gray-200 py-1 text-xs outline-none focus:border-blue-500"
+                                        className="col-span-5 border-b border-gray-200 text-gray-600 placeholder:text-gray-400 py-1 text-xs outline-none focus:border-blue-500"
                                     />
                                     <input
                                         type="number"
@@ -668,14 +746,14 @@ export default function MantenimientoPage() {
                                         value={partQty}
                                         onChange={(e) => setPartQty(e.target.value)}
                                         min="1"
-                                        className="col-span-2 border-b border-gray-200 py-1 text-xs outline-none focus:border-blue-500 text-center"
+                                        className="col-span-2 border-b border-gray-200 text-gray-600 placeholder:text-gray-400 py-1 text-xs outline-none focus:border-blue-500 text-center"
                                     />
                                     <input
                                         type="text"
                                         placeholder="Notas"
                                         value={partNotes}
                                         onChange={(e) => setPartNotes(e.target.value)}
-                                        className="col-span-3 border-b border-gray-200 py-1 text-xs outline-none focus:border-blue-500"
+                                        className="col-span-3 border-b border-gray-200 text-gray-600 placeholder:text-gray-400 py-1 text-xs outline-none focus:border-blue-500"
                                     />
                                     <button
                                         type="button"
@@ -710,10 +788,10 @@ export default function MantenimientoPage() {
 
                             <hr className="border-gray-100" />
 
-                            {/* 5. Tiempos de Intervención */}
+                            {/* 5. Tiempos */}
                             <div className="space-y-3">
                                 <h3 className="text-xs font-black text-blue-600 uppercase tracking-widest flex items-center gap-2">
-                                    <Icon icon="solar:clock-circle-bold" /> 5. Tiempos de Intervención
+                                    <Icon icon="solar:clock-circle-bold" /> 5. Tiempos
                                 </h3>
 
                                 <div className="grid grid-cols-3 gap-4 items-center">
@@ -723,17 +801,17 @@ export default function MantenimientoPage() {
                                             type="time"
                                             value={startTime}
                                             onChange={(e) => setStartTime(e.target.value)}
-                                            className="w-full border-b border-gray-200 py-1 text-xs outline-none focus:border-blue-500 font-bold"
+                                            className="w-full border-b border-gray-200 text-gray-600 py-1 text-xs outline-none focus:border-blue-500 font-bold"
                                             required
                                         />
                                     </div>
                                     <div>
-                                        <label className="text-gray-400 text-[10px] font-bold uppercase mb-1 block">Hora Término</label>
+                                        <label className="text-gray-400 text-[10px] font-bold uppercase mb-1 block">Hora Fin</label>
                                         <input
                                             type="time"
                                             value={endTime}
                                             onChange={(e) => setEndTime(e.target.value)}
-                                            className="w-full border-b border-gray-200 py-1 text-xs outline-none focus:border-blue-500 font-bold"
+                                            className="w-full border-b border-gray-200 text-gray-600 py-1 text-xs outline-none focus:border-blue-500 font-bold"
                                             required
                                         />
                                     </div>
@@ -746,10 +824,10 @@ export default function MantenimientoPage() {
 
                             <hr className="border-gray-100" />
 
-                            {/* 6. Estado Final y FIRMAS */}
+                            {/* 6. Estado Final y Firmas */}
                             <div className="space-y-4">
                                 <h3 className="text-xs font-black text-blue-600 uppercase tracking-widest flex items-center gap-2">
-                                    <Icon icon="solar:verified-check-bold" /> 6. Estado Final y Firmas Digitales
+                                    <Icon icon="solar:verified-check-bold" /> 6. Estado Final y Firmas
                                 </h3>
 
                                 <div>
@@ -769,35 +847,38 @@ export default function MantenimientoPage() {
                                     <SignaturePadCard
                                         key={`op-${sigResetKey}`}
                                         title="Firma del Operador"
+                                        initialSignatureUrl={signatureOperatorUrl}
                                         onSaveSignature={(dataUrl) => setSignatureOperatorUrl(dataUrl)}
                                         onClearSignature={() => setSignatureOperatorUrl('')}
                                     />
                                     <SignaturePadCard
                                         key={`sup-${sigResetKey}`}
                                         title="Firma del Supervisor"
+                                        initialSignatureUrl={signatureSupervisorUrl}
                                         onSaveSignature={(dataUrl) => setSignatureSupervisorUrl(dataUrl)}
                                         onClearSignature={() => setSignatureSupervisorUrl('')}
                                     />
                                 </div>
                             </div>
 
-                            {/* Botón Submit */}
                             <button
                                 type="submit"
                                 disabled={loading}
-                                className="w-full bg-slate-900 text-white py-4 rounded-xl font-bold flex justify-center items-center gap-2 hover:bg-blue-600 transition-all shadow-lg active:scale-95 disabled:bg-gray-300 uppercase text-xs tracking-widest"
+                                className={`w-full text-white py-4 rounded-xl font-bold flex justify-center items-center gap-2 transition-all shadow-lg active:scale-95 disabled:bg-gray-300 uppercase text-xs tracking-widest ${editingId ? 'bg-amber-600 hover:bg-black' : 'bg-slate-900 hover:bg-blue-600'
+                                    }`}
                             >
-                                <Icon icon="solar:diskette-bold" className="text-lg" />
-                                {loading ? 'Guardando...' : 'Guardar Reporte en Base de Datos'}
+                                <Icon icon={editingId ? "solar:pen-bold" : "solar:diskette-bold"} className="text-lg" />
+                                {loading ? 'Procesando...' : editingId ? 'Actualizar Reporte' : 'Guardar Reporte'}
                             </button>
                         </form>
                     </div>
 
                     {/* --- HISTORIAL DE REPORTES --- */}
-                    <div className="lg:col-span-6 bg-white p-6 lg:p-8 rounded-2xl shadow-sm border border-gray-100">
+                    <div className="lg:col-span-8 bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col">
                         <div className="flex justify-between items-center mb-6 pb-4 border-b border-gray-100">
                             <div>
                                 <h2 className="text-lg font-black text-gray-800 uppercase tracking-tight">Historial de Reportes</h2>
+                                <p className="text-[11px] font-semibold text-gray-400">Total de registros: {maintenanceList.length}</p>
                             </div>
                             <button
                                 onClick={exportToExcel}
@@ -809,84 +890,173 @@ export default function MantenimientoPage() {
                         </div>
 
                         <div className="overflow-x-auto">
-                            <table className="w-full text-left text-sm">
+                            <table className="w-full text-left text-xs">
                                 <thead>
-                                    <tr className="text-[10px] text-gray-400 uppercase tracking-widest border-b border-gray-50">
-                                        <th className="py-3 font-bold">ID / Equipo</th>
-                                        <th className="py-3">Área/Tipo</th>
-                                        <th className="py-3">Técnico</th>
-                                        <th className="py-3">Firmas</th>
-                                        <th className="py-3 text-center">Estado</th>
+                                    <tr className="text-[10px] text-gray-400 uppercase tracking-widest border-b border-gray-100 pb-2">
+                                        <th className="py-3 px-2 font-bold text-center whitespace-nowrap">Acciones</th>
+                                        <th className="py-3 px-2 font-bold whitespace-nowrap">ID</th>
+                                        <th className="py-3 px-2 font-bold whitespace-nowrap">Fecha</th>
+                                        <th className="py-3 px-2 font-bold whitespace-nowrap">Código</th>
+                                        <th className="py-3 px-2 font-bold min-w-[120px]">Equipo</th>
+                                        <th className="py-3 px-2 font-bold whitespace-nowrap">Operador</th>
+                                        <th className="py-3 px-2 font-bold whitespace-nowrap">Tipo</th>
+                                        <th className="py-3 px-2 font-bold whitespace-nowrap">Área</th>
+                                        <th className="py-3 px-2 font-bold min-w-[150px]">Motivo / Falla</th>
+                                        <th className="py-3 px-2 font-bold min-w-[150px]">Actividades</th>
+                                        <th className="py-3 px-2 font-bold min-w-[140px]">Checklist</th>
+                                        <th className="py-3 px-2 font-bold min-w-[130px]">Refacciones</th>
+                                        <th className="py-3 px-2 font-bold whitespace-nowrap">H. Inicio</th>
+                                        <th className="py-3 px-2 font-bold whitespace-nowrap">H. Fin</th>
+                                        <th className="py-3 px-2 font-bold whitespace-nowrap">T. Total</th>
+                                        <th className="py-3 px-2 font-bold whitespace-nowrap text-center">Firma Op.</th>
+                                        <th className="py-3 px-2 font-bold whitespace-nowrap text-center">Firma Sup.</th>
+                                        <th className="py-3 px-2 font-bold text-center whitespace-nowrap">Estado Final</th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-gray-50">
-                                    {maintenanceList.map((m) => (
-                                        <tr key={m._id} className="hover:bg-blue-50/50 transition-colors">
-                                            {/* RENDER DEL MNT-XXXX EN LA TABLA */}
-                                            <td className="py-4">
-                                                <span className="text-[10px] font-black text-blue-600 block tracking-wider">
-                                                    {m.maintenanceId || 'MNT-0000'}
-                                                </span>
-                                                <p className="font-bold text-gray-800 text-xs">{m.product?.code || 'S/N'}</p>
-                                                <p className="text-[10px] text-gray-500 truncate max-w-[120px]">{m.product?.name || 'Equipo'}</p>
+                                <tbody className="divide-y divide-gray-100">
+                                    {Array.isArray(maintenanceList) && maintenanceList.map((m) => (
+                                        <tr key={m._id} className="hover:bg-blue-50/40 transition-colors align-middle">
+                                            {/* Acciones */}
+                                            <td className="py-3 px-2 text-center whitespace-nowrap">
+                                                <button
+                                                    onClick={() => handleEdit(m)}
+                                                    title="Editar registro"
+                                                    className="p-1.5 bg-amber-50 text-amber-600 hover:bg-amber-600 hover:text-white rounded-lg transition-all"
+                                                >
+                                                    <Icon icon="solar:pen-bold" className="text-base" />
+                                                </button>
                                             </td>
 
-                                            <td className="py-4">
-                                                <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
-                                                    m.type === 'Preventivo' ? 'bg-blue-50 text-blue-600' : 'bg-amber-50 text-amber-600'
-                                                }`}>
+                                            {/* ID */}
+                                            <td className="py-3 px-2 font-black text-blue-600 whitespace-nowrap">
+                                                {m.maintenanceId || 'MNT-0000'}
+                                            </td>
+
+                                            {/* Fecha */}
+                                            <td className="py-3 px-2 text-gray-500 font-semibold whitespace-nowrap">
+                                                {m.date ? new Date(m.date.split('T')[0] + 'T00:00:00').toLocaleDateString('es-MX') : '---'}
+                                            </td>
+
+                                            {/* Código Equipo */}
+                                            <td className="py-3 px-2 font-bold text-gray-800 whitespace-nowrap">
+                                                {m.product?.code || 'S/N'}
+                                            </td>
+
+                                            {/* Nombre Equipo */}
+                                            <td className="py-3 px-2 text-gray-600 font-medium">
+                                                {m.product?.name || 'Equipo'}
+                                            </td>
+
+                                            {/* Técnico */}
+                                            <td className="py-3 px-2 font-bold text-gray-700 whitespace-nowrap">
+                                                {m.operator || 'N/A'}
+                                            </td>
+
+                                            {/* Tipo Mantenimiento */}
+                                            <td className="py-3 px-2 whitespace-nowrap">
+                                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded inline-block ${m.type === 'Preventivo' ? 'bg-blue-50 text-blue-600' : 'bg-amber-50 text-amber-600'}`}>
                                                     {m.type}
                                                 </span>
-                                                <p className="text-[10px] text-gray-400 font-semibold mt-1">{m.area}</p>
                                             </td>
 
-                                            <td className="py-4">
-                                                <span className="text-xs font-bold text-gray-700 block">{m.operator || 'N/A'}</span>
-                                                <span className="text-[9px] text-gray-400">{m.totalTime}</span>
+                                            {/* Área */}
+                                            <td className="py-3 px-2 text-gray-500 font-semibold whitespace-nowrap">
+                                                {m.area}
                                             </td>
 
-                                            <td className="py-4">
-                                                <div className="flex items-center gap-2">
+                                            {/* Motivo */}
+                                            <td className="py-3 px-2 text-gray-700 leading-tight">
+                                                {m.reason || '---'}
+                                            </td>
+
+                                            {/* Actividades */}
+                                            <td className="py-3 px-2 text-gray-600 leading-tight">
+                                                {m.activities || '---'}
+                                            </td>
+
+                                            {/* Checklist */}
+                                            <td className="py-3 px-2">
+                                                {m.checklist && m.checklist.length > 0 ? (
+                                                    <div className="flex flex-wrap items-center gap-1">
+                                                        {m.checklist.map((item, idx) => (
+                                                            <span key={idx} className="bg-emerald-50 text-emerald-700 font-semibold px-1.5 py-0.5 rounded-full text-[9px] border border-emerald-100 whitespace-nowrap">
+                                                                ✓ {item}
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-gray-300 italic text-[10px]">Ninguno</span>
+                                                )}
+                                            </td>
+
+                                            {/* Refacciones */}
+                                            <td className="py-3 px-2">
+                                                {m.spareParts && m.spareParts.length > 0 ? (
+                                                    <div className="flex flex-col gap-0.5 justify-center">
+                                                        {m.spareParts.map((sp, idx) => (
+                                                            <span key={idx} className="bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded text-[9px] font-medium whitespace-nowrap">
+                                                                {sp.name} <strong className="text-blue-600">(x{sp.quantity})</strong>
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-gray-300 italic text-[10px]">Ninguna</span>
+                                                )}
+                                            </td>
+
+                                            {/* Hora Inicio */}
+                                            <td className="py-3 px-2 text-gray-600 font-medium whitespace-nowrap">
+                                                {m.startTime || '--:--'}
+                                            </td>
+
+                                            {/* Hora Fin */}
+                                            <td className="py-3 px-2 text-gray-600 font-medium whitespace-nowrap">
+                                                {m.endTime || '--:--'}
+                                            </td>
+
+                                            {/* Tiempo Total */}
+                                            <td className="py-3 px-2 font-bold text-blue-600 whitespace-nowrap">
+                                                {m.totalTime || '0h 0m'}
+                                            </td>
+
+                                            {/* Firma Operador */}
+                                            <td className="py-3 px-2 whitespace-nowrap text-center">
+                                                <div className="flex items-center justify-center">
                                                     {m.signatureOperatorUrl ? (
-                                                        <div className="group relative">
-                                                            <img
-                                                                src={m.signatureOperatorUrl}
-                                                                alt="Firma Operador"
-                                                                className="w-10 h-6 object-contain border border-gray-200 rounded bg-white p-0.5 shadow-sm"
-                                                            />
-                                                            <span className="absolute bottom-full left-1/2 -translate-x-1/2 hidden group-hover:block bg-black text-white text-[9px] px-1.5 py-0.5 rounded z-10 whitespace-nowrap">
-                                                                Op.
-                                                            </span>
-                                                        </div>
+                                                        <img
+                                                            src={m.signatureOperatorUrl}
+                                                            alt="Firma Op."
+                                                            className="w-10 h-6 object-contain border border-gray-200 rounded bg-white p-0.5 shadow-sm"
+                                                        />
                                                     ) : (
-                                                        <span className="text-[9px] text-gray-300 italic">Sin Op.</span>
-                                                    )}
-
-                                                    {m.signatureSupervisorUrl ? (
-                                                        <div className="group relative">
-                                                            <img
-                                                                src={m.signatureSupervisorUrl}
-                                                                alt="Firma Supervisor"
-                                                                className="w-10 h-6 object-contain border border-gray-200 rounded bg-white p-0.5 shadow-sm"
-                                                            />
-                                                            <span className="absolute bottom-full left-1/2 -translate-x-1/2 hidden group-hover:block bg-black text-white text-[9px] px-1.5 py-0.5 rounded z-10 whitespace-nowrap">
-                                                                Sup.
-                                                            </span>
-                                                        </div>
-                                                    ) : (
-                                                        <span className="text-[9px] text-gray-300 italic">Sin Sup.</span>
+                                                        <span className="text-gray-300 italic text-[10px]">Sin firma</span>
                                                     )}
                                                 </div>
                                             </td>
 
-                                            <td className="py-4 text-center">
-                                                <span className={`text-[9px] font-bold px-2 py-1 rounded-md block ${
-                                                    m.finalState === 'Operando correctamente' 
-                                                        ? 'bg-green-50 text-green-600' 
-                                                        : m.finalState === 'Operando con observaciones' 
-                                                        ? 'bg-amber-50 text-amber-600' 
+                                            {/* Firma Supervisor */}
+                                            <td className="py-3 px-2 whitespace-nowrap text-center">
+                                                <div className="flex items-center justify-center">
+                                                    {m.signatureSupervisorUrl ? (
+                                                        <img
+                                                            src={m.signatureSupervisorUrl}
+                                                            alt="Firma Sup."
+                                                            className="w-10 h-6 object-contain border border-gray-200 rounded bg-white p-0.5 shadow-sm"
+                                                        />
+                                                    ) : (
+                                                        <span className="text-gray-300 italic text-[10px]">Sin firma</span>
+                                                    )}
+                                                </div>
+                                            </td>
+
+                                            {/* Estado Final */}
+                                            <td className="py-3 px-2 text-center whitespace-nowrap">
+                                                <span className={`text-[9px] font-bold px-2 py-1 rounded-md inline-block ${m.finalState === 'Operando correctamente'
+                                                    ? 'bg-green-50 text-green-600'
+                                                    : m.finalState === 'Operando con observaciones'
+                                                        ? 'bg-amber-50 text-amber-600'
                                                         : 'bg-red-50 text-red-600'
-                                                }`}>
+                                                    }`}>
                                                     {m.finalState}
                                                 </span>
                                             </td>
@@ -894,6 +1064,7 @@ export default function MantenimientoPage() {
                                     ))}
                                 </tbody>
                             </table>
+
                             {maintenanceList.length === 0 && (
                                 <div className="py-20 text-center text-gray-300 italic text-sm">No hay registros guardados en la base de datos</div>
                             )}

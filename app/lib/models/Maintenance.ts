@@ -1,70 +1,70 @@
-import { Schema, model, models } from "mongoose";
+import { Schema, model, models, Model } from "mongoose";
 
 const SparePartSchema = new Schema({
-    name: { type: String, required: true },
-    quantity: { type: Number, required: true },
-    notes: { type: String, default: "" }
+  name: { type: String, required: true },
+  quantity: { type: Number, required: true, default: 1 },
+  notes: { type: String, default: "" },
 });
 
 const MaintenanceSchema = new Schema(
-    {
-        // --- ID AUTOMÁTICO (MNT-XXXX) ---
-        maintenanceId: { type: String, unique: true },
-
-        product: { type: Schema.Types.ObjectId, ref: "Product", required: true },
-        operator: { type: String, required: true },
-        date: { type: Date, required: true },
-        type: { type: String, enum: ["Preventivo", "Correctivo"], required: true },
-        area: { type: String, enum: ["Costura", "Corte", "Montado", "Tapizado"], required: true },
-        
-        // Descripción
-        reason: { type: String, required: true },
-        activities: { type: String, required: true },
-        
-        // Checklist (Array de strings con las tareas)
-        checklist: [{ type: String }],
-        
-        // Refacciones / Materiales
-        spareParts: [SparePartSchema],
-        
-        // Tiempos de intervención
-        startTime: { type: String, required: true },
-        endTime: { type: String, required: true },
-        totalTime: { type: String, required: true },
-        
-        // Estado final
-        finalState: { 
-            type: String, 
-            enum: ["Operando correctamente", "Operando con observaciones", "Fuera de servicio"], 
-            required: true 
-        },
-        
-        // --- FIRMAS EN FORMATO IMAGEN (Base64) ---
-        signatureOperatorUrl: { type: String, required: true },
-        signatureSupervisorUrl: { type: String, required: true },
-        
-        // Estado general del registro
-        status: { type: String, enum: ["En Taller", "Completado"], default: "Completado" }
+  {
+    maintenanceId: { type: String },
+    productId: { type: Schema.Types.ObjectId, ref: "Product", required: true },
+    operator: { type: String, required: true },
+    date: { type: Date, required: true, default: Date.now },
+    type: {
+      type: String,
+      enum: ["Preventivo", "Correctivo"],
+      default: "Preventivo",
     },
-    { timestamps: true }
+    area: {
+      type: String,
+      enum: ["Costura", "Corte", "Montado", "Tapizado"],
+      default: "Costura",
+    },
+    reason: { type: String, required: true },
+    activities: { type: String, required: true },
+    checklist: [{ type: String }],
+    spareParts: [SparePartSchema],
+    startTime: { type: String, required: true },
+    endTime: { type: String, required: true },
+    totalTime: { type: String, required: true },
+    finalState: {
+      type: String,
+      enum: [
+        "Operando correctamente",
+        "Operando con observaciones",
+        "Fuera de servicio",
+      ],
+      default: "Operando correctamente",
+    },
+    signatureOperatorUrl: { type: String, required: true },
+    signatureSupervisorUrl: { type: String, required: true },
+    status: {
+      type: String,
+      enum: ["En Taller", "Completado"],
+      default: "Completado",
+    },
+  },
+  { timestamps: true }
 );
 
-
-// Generador automático del ID de mantenimiento (MNT-0001, MNT-0002, etc.)
+// Autogenera el folio MNT-YYYY-XXXX
 MaintenanceSchema.pre("save", async function () {
-    if (!this.maintenanceId) {
-        const lastRecord = await (this.constructor as any).findOne({}, {}, { sort: { createdAt: -1 } });
-        let nextNumber = 1;
-
-        if (lastRecord && lastRecord.maintenanceId) {
-            const currentNum = parseInt(lastRecord.maintenanceId.replace("MNT-", ""), 10);
-            if (!isNaN(currentNum)) {
-                nextNumber = currentNum + 1;
-            }
-        }
-
-        this.maintenanceId = `MNT-${String(nextNumber).padStart(4, "0")}`;
-    }
+  if (!this.maintenanceId) {
+    const MaintenanceModel =
+      models.Maintenance || model("Maintenance", MaintenanceSchema);
+    const count = await MaintenanceModel.countDocuments();
+    const year = new Date().getFullYear();
+    this.maintenanceId = `MNT-${year}-${(count + 1)
+      .toString()
+      .padStart(4, "0")}`;
+  }
 });
 
-export default models.Maintenance || model("Maintenance", MaintenanceSchema);
+// ⚡ LÍNEA CLAVE: Borra el modelo guardado en memoria para forzar el nuevo Schema
+if (models.Maintenance) {
+  delete models.Maintenance;
+}
+
+export default model("Maintenance", MaintenanceSchema);
