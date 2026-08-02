@@ -1,4 +1,26 @@
-import { Schema, model, models, Model } from "mongoose";
+import { Schema, model, models, Document } from "mongoose";
+
+// Interface para el tipado de TypeScript
+export interface IMaintenance extends Document {
+  maintenanceId?: string;
+  productId: Schema.Types.ObjectId;
+  operator: string;
+  date: Date;
+  type: "Preventivo" | "Correctivo";
+  area: "Costura" | "Corte" | "Montado" | "Tapizado";
+  reason: string;
+  activities: string;
+  checklist: string[];
+  spareParts: Array<{ name: string; quantity: number; notes?: string }>;
+  startTime: string;
+  endTime: string;
+  totalTime: string;
+  finalState: "Operando correctamente" | "Operando con observaciones" | "Fuera de servicio";
+  signatureOperatorUrl: string;
+  signatureSupervisorUrl: string;
+  status: "En Taller" | "Completado";
+  exitDate?: Date; // <--- CÓDIGO AGREGADO A LA INTERFAZ
+}
 
 const SparePartSchema = new Schema({
   name: { type: String, required: true },
@@ -6,7 +28,7 @@ const SparePartSchema = new Schema({
   notes: { type: String, default: "" },
 });
 
-const MaintenanceSchema = new Schema(
+const MaintenanceSchema = new Schema<IMaintenance>(
   {
     maintenanceId: { type: String },
     productId: { type: Schema.Types.ObjectId, ref: "Product", required: true },
@@ -45,6 +67,7 @@ const MaintenanceSchema = new Schema(
       enum: ["En Taller", "Completado"],
       default: "Completado",
     },
+    exitDate: { type: Date }, // <--- CÓDIGO AGREGADO AL SCHEMA
   },
   { timestamps: true }
 );
@@ -53,7 +76,7 @@ const MaintenanceSchema = new Schema(
 MaintenanceSchema.pre("save", async function () {
   if (!this.maintenanceId) {
     const MaintenanceModel =
-      models.Maintenance || model("Maintenance", MaintenanceSchema);
+      models.Maintenance || model<IMaintenance>("Maintenance", MaintenanceSchema);
     const count = await MaintenanceModel.countDocuments();
     const year = new Date().getFullYear();
     this.maintenanceId = `MNT-${year}-${(count + 1)
@@ -62,9 +85,9 @@ MaintenanceSchema.pre("save", async function () {
   }
 });
 
-// ⚡ LÍNEA CLAVE: Borra el modelo guardado en memoria para forzar el nuevo Schema
+// Borra el modelo guardado en memoria para forzar el nuevo Schema en desarrollo
 if (models.Maintenance) {
   delete models.Maintenance;
 }
 
-export default model("Maintenance", MaintenanceSchema);
+export default model<IMaintenance>("Maintenance", MaintenanceSchema);
