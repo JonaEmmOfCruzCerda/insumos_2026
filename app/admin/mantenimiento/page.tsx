@@ -221,14 +221,13 @@ export default function MantenimientoPage() {
 
     // Checklist
     const [checklistItems] = useState([
-        "Inspección mecánica",
         "Limpieza general",
-        "Lubricación de componentes",
-        "Ajuste de tensión / bandas",
-        "Prueba y calibración",
+        "Lubricación",
+        "Ajuste de pieza",
         "Revisión eléctrica",
-        "Cambio de filtros / sellos",
-        "Inspección de seguridad"
+        "Revisión mecánica",
+        "Cambio de refacciones",
+        "Prueba de funcionamiento"
     ]);
     const [checklist, setChecklist] = useState<string[]>([]);
 
