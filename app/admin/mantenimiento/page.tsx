@@ -4,6 +4,11 @@ import { Icon } from '@iconify/react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
+import Image from 'next/image';
+import { QRCodeSVG } from 'qrcode.react';
+
+// Carga de la imagen del logo
+import logoRequiez from '@/app/assets/logo-requiez.png';
 
 // --- Interfaces ---
 interface ISparePart {
@@ -61,7 +66,6 @@ const SignaturePadCard = ({ title, initialSignatureUrl, onSaveSignature, onClear
     const [hasSignature, setHasSignature] = useState(false);
     const [isSaved, setIsSaved] = useState(false);
 
-    // Inicializar canvas y cargar firma previa si existe
     useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas) return;
@@ -74,9 +78,8 @@ const SignaturePadCard = ({ title, initialSignatureUrl, onSaveSignature, onClear
         ctx.lineWidth = 2;
         ctx.lineCap = "round";
 
-        // Si se pasa una URL de firma existente, dibujarla en el canvas
         if (initialSignatureUrl) {
-            const img = new Image();
+            const img = new window.Image();
             img.src = initialSignatureUrl;
             img.onload = () => {
                 ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -212,19 +215,16 @@ export default function MantenimientoPage() {
     const [menuOpen, setMenuOpen] = useState(false);
     const [loading, setLoading] = useState(false);
 
-    // Estado para saber si se está editando un registro
     const [editingId, setEditingId] = useState<string | null>(null);
+    const [selectedPrintRecord, setSelectedPrintRecord] = useState<IMaintenance | null>(null);
 
-    // Listas desde Backend
     const [maintenanceList, setMaintenanceList] = useState<IMaintenance[]>([]);
     const [products, setProducts] = useState<IProduct[]>([]);
     const [operators, setOperators] = useState<IOperator[]>([]);
 
-    // Búsqueda y Autocompletado de Producto
     const [productSearch, setProductSearch] = useState('');
     const [selectedProduct, setSelectedProduct] = useState<IProduct | null>(null);
 
-    // Estado del Formulario
     const [operator, setOperator] = useState('');
     const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
     const [type, setType] = useState<'Preventivo' | 'Correctivo'>('Preventivo');
@@ -232,7 +232,6 @@ export default function MantenimientoPage() {
     const [reason, setReason] = useState('');
     const [activities, setActivities] = useState('');
 
-    // Checklist
     const [checklistItems] = useState([
         "Limpieza general",
         "Lubricación",
@@ -244,17 +243,14 @@ export default function MantenimientoPage() {
     ]);
     const [checklist, setChecklist] = useState<string[]>([]);
 
-    // Refacciones / Piezas
     const [spareParts, setSpareParts] = useState<ISparePart[]>([]);
     const [partName, setPartName] = useState('');
     const [partQty, setPartQty] = useState('1');
     const [partNotes, setPartNotes] = useState('');
 
-    // Tiempos
     const [startTime, setStartTime] = useState('');
     const [endTime, setEndTime] = useState('');
 
-    // Estado Final y Firmas
     const [finalState, setFinalState] = useState<'Operando correctamente' | 'Operando con observaciones' | 'Fuera de servicio'>('Operando correctamente');
     const [signatureOperatorUrl, setSignatureOperatorUrl] = useState('');
     const [signatureSupervisorUrl, setSignatureSupervisorUrl] = useState('');
@@ -334,7 +330,6 @@ export default function MantenimientoPage() {
         setSigResetKey(prev => prev + 1);
     };
 
-    // Carga los datos de un registro en el formulario para editar
     const handleEdit = (record: IMaintenance) => {
         setEditingId(record._id);
 
@@ -370,6 +365,22 @@ export default function MantenimientoPage() {
         setSigResetKey(prev => prev + 1);
 
         window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    // Imprimir un solo registro
+    const handlePrintSingle = (record: IMaintenance) => {
+        setSelectedPrintRecord(record);
+        setTimeout(() => {
+            window.print();
+        }, 150);
+    };
+
+    // Imprimir TODOS los registros (uno por página)
+    const handlePrintAll = () => {
+        setSelectedPrintRecord(null);
+        setTimeout(() => {
+            window.print();
+        }, 150);
     };
 
     const handleChecklistToggle = (item: string) => {
@@ -492,8 +503,251 @@ export default function MantenimientoPage() {
         p.name.toLowerCase().includes(productSearch.toLowerCase())
     );
 
+    // --- HOJA DE IMPRESIÓN ULTRA MINIMALISTA Y ORGANIZADA ---
+    const PrintSheet = ({ record }: { record: IMaintenance }) => {
+        const qrData = JSON.stringify({
+            id: record.maintenanceId || 'MNT-0000',
+            fecha: record.date ? record.date.split('T')[0] : 'N/A',
+            equipo: `${record.product?.code || ''} - ${record.product?.name || ''}`,
+            tecnico: record.operator,
+            tipo: record.type,
+            area: record.area,
+            falla: record.reason,
+            actividades: record.activities,
+            refacciones: record.spareParts?.map(s => `${s.name} (x${s.quantity})`).join(', ') || 'Ninguna',
+            horario: `${record.startTime} - ${record.endTime} (${record.totalTime})`,
+            estado: record.finalState
+        });
+
+        return (
+            <div className='print-page bg-white font-sans text-[#000000] flex flex-col justify-between p-[40px_50px] h-[100vh] box-border overflow-hidden'>
+                {/* cuerpo principal */}
+                <div className='flex flex-col justify-between py-2 pt-5'>
+                    <div>
+                        <div className='flex justify-between items-start'>
+                            <div className='space-y-2'>
+                                <Image src={logoRequiez} alt='Logo Requiez' width={200} height={60} className='object-contain' priority />
+                                <div>
+                                    <h1 className='text-xl font-bold text-[#000000] pl-3 pt-5'>ORDEN DE MANTENIMIENTO</h1>
+                                    <span className='text-xs text-[#717171] font-mono uppercase pl-3 pt-5'>ID: {record.maintenanceId || 'ID DEL MANTENIMIENTO'}</span>
+                                </div>
+                            </div>
+
+                            {/* Banner con el qr */}
+                            <div className='flex items-center bg-[#d9d9d9]/30 p-2.5 rounded-xl border border-[#d9d9d9]/40'>
+                                <QRCodeSVG value={qrData} size={85} level='M' includeMargin={false} />
+                                <div className='text-right pr-1'>
+                                    <span className='text-[12px] font-black text-[#551856] block pl-4'>REGISTRO</span>
+                                    <span className='text-[10px] text-[#717171] block'>Escanea para</span>
+                                    <span className='text-[10px] text-[#717171] block'>ver detalles</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Fecha  */}
+                        <div className='text-right mt-3'>
+                            <span className='text-[12px] font-bold text-[#551856] uppercase mb-0.5 tracking-widest block'>Fecha</span>
+                            <span className="text-sm font-medium text-[#717171]">
+                                {record.date ? new Date(record.date.split('T')[0] + 'T00:00:00').toLocaleDateString('es-MX') : 'dd/mm/aaaa'}
+                            </span>
+                        </div>
+                    </div>
+
+                    {/* Datos generales */}
+                    <div className='mt-[30px]'>
+                        <div className='border-b border-[#551856]/15'>
+                            <h2 className='text-[15px] font-bold text-[#551856] uppercase'>Datos Generales</h2>
+                        </div>
+                        <div className='grid grid-cols-4 gap-6 pt-4 text-xs mt-3'>
+                            <div>
+                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Operador</span>
+                                <span className='font-extralight text-[#363636]'>{record.operator || 'Operador'}</span>
+                            </div>
+                            <div>
+                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Área</span>
+                                <span className='font-extralight text-[#363636]'>{record.area || 'Operador'}</span>
+                            </div>
+                            <div>
+                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Tipo de Mantenimiento</span>
+                                <span className='font-extralight text-[#363636]'>{record.type || 'Operador'}</span>
+                            </div>
+                            <div>
+                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Equipo</span>
+                                <span className='font-extralight text-[#363636]'>{record.product?.code || record.product?.name || 'abc-000'}</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Descripcion del trabajo */}
+                    <div className='mt-[60px]'>
+                        <div className='border-b border-[#551856]/15'>
+                            <h2 className='text-[15px] font-bold text-[#551856] uppercase'>Descripción del Trabajo</h2>
+                        </div>
+                        <div className='grid grid-cols-2 gap-6 pt-4 text-xs mt-3'>
+                            <div>
+                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Motivo / Falla Reportada</span>
+                                <span className='font-extralight text-[#363636]'>{record.reason || 'Falla'}</span>
+                            </div>
+                            <div>
+                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Actividades Realizadas</span>
+                                <span className='font-extralight text-[#363636]'>{record.activities || 'Actividades'}</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Puntos verificados */}
+                    <div className='mt-[80px]'>
+                        <div className='border-b border-[#551856]/15'>
+                            <h2 className='text-[15px] font-bold text-[#551856] uppercase'>Puntos Verificados</h2>
+                        </div>
+                        <div className="pt-4">
+                            {record.checklist && record.checklist.length > 0 ? (
+                                <div className="flex flex-wrap gap-2">
+                                    {record.checklist.map((item, i) => (
+                                        <span key={i} className="bg-[#D9D9D9]/30 text-[#000000] text-[11px] font-medium px-3 py-1 rounded-md border border-[#D9D9D9]/40">
+                                            {item}
+                                        </span>
+                                    ))}
+                                </div>
+                            ) : (
+                                <div className="flex flex-wrap gap-2">
+                                    {['punto 1', 'punto 2', 'punto 3', 'punto 4', 'punto 5'].map((item, i) => (
+                                        <span key={i} className="bg-[#D9D9D9]/30 text-[#717171] text-[11px] font-medium px-3 py-1 rounded-md">
+                                            {item}
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Refacciones y tiempos */}
+                    <div className='mt-[80px]'>
+                        <div className='border-b border-[#551856]/15'>
+                            <h2 className='text-[15px] font-bold text-[#551856] uppercase'>Puntos Verificados</h2>
+                        </div>
+                        <div className='grid grid-cols-2 gap-6 pt-4 text-xs mt-3'>
+                            <div>
+                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Refacciones</span>
+                                <span className='font-extralight text-[#363636]'>
+                                    {record.spareParts && record.spareParts.length > 0 ? (
+                                        <div className="space-y-1 mt-3">
+                                            <div className="grid grid-cols-3 text-[12px] text-[#551856] uppercase tracking-wider">
+                                                <span>Pieza</span>
+                                                <span className="text-center">Cant.</span>
+                                                <span>Notas</span>
+                                            </div>
+                                            {record.spareParts.map((sp, i) => (
+                                                <div key={i} className="grid grid-cols-3 text-[#000000]">
+                                                    <span className="font-medium">{sp.name}</span>
+                                                    <span className="text-center font-mono">{sp.quantity}</span>
+                                                    <span className="text-[#717171]">{sp.notes || '-'}</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <div className="grid grid-cols-3 text-[10px] text-[#717171] uppercase tracking-wider">
+                                            <span>Pieza</span>
+                                            <span className="text-center">Cantidad</span>
+                                            <span>Notas</span>
+                                        </div>
+                                    )}
+                                </span>
+                            </div>
+                            <div>
+                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Tiempos</span>
+                                <span className='font-extralight text-[#363636]'>
+                                    <div className="pt-1 justify-between text-[#000000] grid grid-cols-2 gap-6">
+                                        <div className="text-left">
+                                            <span className="text-[12px] text-[#551856] uppercase tracking-wider block pt-1">Horario</span>
+                                            <span className="font-mono mt-2">{record.startTime || '00:00 a.m'} - {record.endTime || '00:00 a.m'}</span>
+                                        </div>
+                                        <div className="text-left">
+                                            <span className="text-[12px] text-[#551856] uppercase tracking-wider block pt-1">Duración Total</span>
+                                            <span className="font-mono font-bold text-[#551856] mt-2">{record.totalTime || '0 min'}</span>
+                                        </div>
+                                    </div>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* 6. FIRMAS INFERIORES */}
+                    <div className="grid grid-cols-2 gap-20 pt-[100px]">
+                        <div className="flex flex-col items-center">
+                            {record.signatureOperatorUrl ? (
+                                <img src={record.signatureOperatorUrl} alt="Firma operador" className="h-10 object-contain mb-1" />
+                            ) : (
+                                <div className="h-10" />
+                            )}
+                            <div className="w-48 border-t border-[#717171]/30 pt-2 text-center">
+                                <span className="text-[10px] font-bold text-[#551856] uppercase tracking-widest block">Firma Operador</span>
+                            </div>
+                        </div>
+
+                        <div className="flex flex-col items-center">
+                            {record.signatureSupervisorUrl ? (
+                                <img src={record.signatureSupervisorUrl} alt="Firma supervisor" className="h-10 object-contain mb-1" />
+                            ) : (
+                                <div className="h-10" />
+                            )}
+                            <div className="w-48 border-t border-[#717171]/30 pt-2 text-center">
+                                <span className="text-[10px] font-bold text-[#551856] uppercase tracking-widest block">Firma Supervisor</span>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        );
+    };
+
     return (
         <main className="min-h-screen bg-[#f4f7fa] pb-20" onClick={() => setMenuOpen(false)}>
+
+            {/* ESTILOS DE IMPRESIÓN RECURSIVOS - IMPRESIÓN PÁGINA COMPLETA POR REGISTRO */}
+            {/* ESTILOS DE IMPRESIÓN RECURSIVOS - IMPRESIÓN PÁGINA COMPLETA POR REGISTRO */}
+            <style jsx global>{`
+    @page {
+        size: A4 portrait;
+        margin: 0mm;
+    }
+    @media print {
+        html, body {
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+            height: 100% !important;
+            overflow: hidden !important;
+        }
+        body * {
+            visibility: hidden;
+        }
+        #print-section, #print-section * {
+            visibility: visible;
+        }
+        #print-section {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+        }
+        .print-page {
+            width: 100vw !important;
+            height: 100vh !important;
+            max-height: 100vh !important;
+            page-break-after: always;
+            break-after: page;
+            page-break-inside: avoid;
+            break-inside: avoid;
+            box-sizing: border-box !important;
+            overflow: hidden !important;
+        }
+    }
+`}</style>
+
             {/* Header */}
             <header className="flex justify-between items-center mb-8 p-4 bg-white/80 backdrop-blur-md border-b border-white shadow-sm sticky top-0 z-50">
                 <div className="flex items-center gap-4">
@@ -880,13 +1134,22 @@ export default function MantenimientoPage() {
                                 <h2 className="text-lg font-black text-gray-800 uppercase tracking-tight">Historial de Reportes</h2>
                                 <p className="text-[11px] font-semibold text-gray-400">Total de registros: {maintenanceList.length}</p>
                             </div>
-                            <button
-                                onClick={exportToExcel}
-                                className="bg-green-50 text-green-600 px-4 py-2 rounded-xl border border-green-100 hover:bg-green-600 hover:text-white transition-all font-bold text-[10px] uppercase tracking-widest flex items-center gap-2 shadow-sm"
-                            >
-                                <Icon icon="solar:file-download-bold" className="text-lg" />
-                                Exportar Excel
-                            </button>
+                            <div className="flex gap-2">
+                                <button
+                                    onClick={handlePrintAll}
+                                    className="bg-blue-50 text-blue-600 px-4 py-2 rounded-xl border border-blue-100 hover:bg-blue-600 hover:text-white transition-all font-bold text-[10px] uppercase tracking-widest flex items-center gap-2 shadow-sm"
+                                >
+                                    <Icon icon="solar:printer-bold" className="text-lg" />
+                                    Imprimir Todo (PDF)
+                                </button>
+                                <button
+                                    onClick={exportToExcel}
+                                    className="bg-green-50 text-green-600 px-4 py-2 rounded-xl border border-green-100 hover:bg-green-600 hover:text-white transition-all font-bold text-[10px] uppercase tracking-widest flex items-center gap-2 shadow-sm"
+                                >
+                                    <Icon icon="solar:file-download-bold" className="text-lg" />
+                                    Exportar Excel
+                                </button>
+                            </div>
                         </div>
 
                         <div className="overflow-x-auto">
@@ -917,13 +1180,20 @@ export default function MantenimientoPage() {
                                     {Array.isArray(maintenanceList) && maintenanceList.map((m) => (
                                         <tr key={m._id} className="hover:bg-blue-50/40 transition-colors align-middle">
                                             {/* Acciones */}
-                                            <td className="py-3 px-2 text-center whitespace-nowrap">
+                                            <td className="py-3 px-2 text-center whitespace-nowrap flex items-center justify-center gap-1">
                                                 <button
                                                     onClick={() => handleEdit(m)}
                                                     title="Editar registro"
                                                     className="p-1.5 bg-amber-50 text-amber-600 hover:bg-amber-600 hover:text-white rounded-lg transition-all"
                                                 >
                                                     <Icon icon="solar:pen-bold" className="text-base" />
+                                                </button>
+                                                <button
+                                                    onClick={() => handlePrintSingle(m)}
+                                                    title="Imprimir Hoja de este Registro"
+                                                    className="p-1.5 bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white rounded-lg transition-all"
+                                                >
+                                                    <Icon icon="solar:printer-bold" className="text-base" />
                                                 </button>
                                             </td>
 
@@ -1073,6 +1343,18 @@ export default function MantenimientoPage() {
 
                 </div>
             </div>
+
+            {/* --- CONTENEDOR EXCLUSIVO PARA IMPRESIÓN PDF --- */}
+            <div id="print-section" className="hidden print:block">
+                {selectedPrintRecord ? (
+                    <PrintSheet record={selectedPrintRecord} />
+                ) : (
+                    maintenanceList.map((record) => (
+                        <PrintSheet key={record._id} record={record} />
+                    ))
+                )}
+            </div>
+
         </main>
     );
 }
