@@ -18,14 +18,19 @@ export async function GET() {
 export async function POST(req: Request) {
     try {
         await connectDB();
-        const { productId, quantity, observation, isDynamic, maintenanceDate } = await req.json();
+        const { productId, quantity, observation, operator, isDynamic, maintenanceDate } = await req.json();
+
+        if (!operator) {
+            return NextResponse.json({ error: "El operador es requerido" }, { status: 400 });
+        }
 
         const product = await Product.findById(productId);
-        if (!product) return NextResponse.json({ error: "No encontrado" }, { status: 404 });
+        if (!product) return NextResponse.json({ error: "Producto no encontrado" }, { status: 404 });
 
         let maintenanceData: any = {
             product: productId,
             quantity,
+            operator,
             observation,
             status: 'En Taller'
         };
@@ -45,7 +50,7 @@ export async function POST(req: Request) {
 
         return NextResponse.json(newMaintenance, { status: 201 });
     } catch (error) {
-        console.error(error);
-        return NextResponse.json({ error: "Error al procesar" }, { status: 500 });
+        console.error("Error en POST /api/maintenance:", error);
+        return NextResponse.json({ error: "Error al procesar mantenimiento" }, { status: 500 });
     }
 }

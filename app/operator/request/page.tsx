@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useCallback, useMemo } from 'react'; // Se agrega useMemo para optimizar el filtrado
+import { useState, useEffect, useCallback, useMemo } from 'react'; 
 import { Icon } from '@iconify/react';
 import { useRouter } from 'next/navigation';
 
@@ -32,8 +32,10 @@ export default function OperatorRequestPage() {
     const [dbProducts, setDbProducts] = useState<IProduct[]>([]);
     const [loadingTable, setLoadingTable] = useState(true);
     
-    // --- NUEVO ESTADO PARA BÚSQUEDA ---
+    // --- ESTADOS PARA BÚSQUEDA Y PAGINACIÓN ---
     const [catalogSearch, setCatalogSearch] = useState('');
+    const [currentPage, setCurrentPage] = useState(1);
+    const [rowsPerPage, setRowsPerPage] = useState(10); // Puedes iniciar en 10 o 25
 
     const [code, setCode] = useState('');
     const [quantity, setQuantity] = useState('');
@@ -51,6 +53,15 @@ export default function OperatorRequestPage() {
             product.name.toLowerCase().includes(catalogSearch.toLowerCase())
         );
     }, [dbProducts, catalogSearch]);
+
+    // --- LÓGICA DE PAGINACIÓN ---
+    useEffect(() => {
+        // Regresa a la página 1 cada vez que se busca algo o cambian las filas
+        setCurrentPage(1);
+    }, [catalogSearch, rowsPerPage]);
+
+    const totalPages = Math.ceil(filteredProducts.length / rowsPerPage);
+    const currentItems = filteredProducts.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
 
     const checkStatus = useCallback(async (id: string) => {
         if (!id || id === 'undefined' || id === 'null') return;
@@ -292,26 +303,64 @@ export default function OperatorRequestPage() {
                     </div>
                 </div>
 
-                {/* Columna Derecha: Catálogo con Búsqueda */}
+                {/* Columna Derecha: Catálogo con Búsqueda y Paginación */}
                 <div className="lg:w-2/3 bg-white p-8 rounded-2xl shadow-sm border border-gray-100">
-                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4">
-                        <h3 className="text-2xl font-bold text-gray-800">Catálogo</h3>
-                        
-                        {/* --- NUEVO INPUT DE BÚSQUEDA --- */}
-                        <div className="relative w-full sm:w-64">
-                            <Icon icon="solar:magnifer-linear" className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-lg" />
-                            <input 
-                                type="text"
-                                placeholder="Buscar código o nombre..."
-                                value={catalogSearch}
-                                onChange={(e) => setCatalogSearch(e.target.value)}
-                                className="w-full pl-10 pr-4 py-2 bg-gray-50 border border-gray-100 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-gray-700"
-                            />
+                    <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center mb-6 gap-4 border-b border-gray-100 pb-4">
+                        <div className="flex items-center gap-3">
+                            <h3 className="text-2xl font-bold text-gray-800">Catálogo</h3>
+                            <span className="bg-blue-50 text-blue-600 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest mt-1">
+                                {filteredProducts.length} prod.
+                            </span>
                         </div>
+                        
+                        <div className="flex flex-col sm:flex-row items-center gap-4 w-full xl:w-auto">
+                            {/* --- INPUT DE BÚSQUEDA --- */}
+                            <div className="relative w-full sm:w-64">
+                                <Icon icon="solar:magnifer-linear" className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-lg" />
+                                <input 
+                                    type="text"
+                                    placeholder="Buscar código o nombre..."
+                                    value={catalogSearch}
+                                    onChange={(e) => setCatalogSearch(e.target.value)}
+                                    className="w-full pl-10 pr-4 py-2 bg-gray-50 border border-gray-100 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-gray-700"
+                                />
+                            </div>
 
-                        <span className="bg-blue-50 text-blue-600 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest">
-                            {filteredProducts.length} productos
-                        </span>
+                            {/* --- CONTROLES DE PAGINACIÓN --- */}
+                            <div className="flex items-center gap-2 text-gray-600 text-sm font-medium w-full sm:w-auto justify-end">
+                                <div className="flex items-center border border-gray-200 rounded-lg px-3 py-1.5 bg-white shadow-sm">
+                                    <select 
+                                        value={rowsPerPage} 
+                                        onChange={(e) => setRowsPerPage(Number(e.target.value))} 
+                                        className="bg-transparent outline-none cursor-pointer text-xs font-bold text-gray-600"
+                                    >
+                                        <option value={5}>5</option>
+                                        <option value={10}>10</option>
+                                        <option value={25}>25</option>
+                                        <option value={50}>50</option>
+                                    </select>
+                                </div>
+                                <div className="flex items-center gap-1 bg-gray-50 rounded-xl px-2 py-1 border border-gray-200">
+                                    <button 
+                                        onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))} 
+                                        disabled={currentPage === 1} 
+                                        className="p-1 text-gray-400 hover:text-blue-600 disabled:opacity-30 transition-opacity"
+                                    >
+                                        <Icon icon="solar:alt-arrow-left-bold" className="text-xl" />
+                                    </button>
+                                    <span className="text-[11px] font-black text-gray-400 uppercase tracking-widest mx-2 min-w-[40px] text-center">
+                                        {currentPage} / {totalPages || 1}
+                                    </span>
+                                    <button 
+                                        onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))} 
+                                        disabled={currentPage === totalPages || totalPages === 0} 
+                                        className="p-1 text-gray-400 hover:text-blue-600 disabled:opacity-30 transition-opacity"
+                                    >
+                                        <Icon icon="solar:alt-arrow-right-bold" className="text-xl" />
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     <div className="overflow-x-auto">
@@ -327,7 +376,8 @@ export default function OperatorRequestPage() {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-50">
-                                    {filteredProducts.map((product) => (
+                                    {/* AQUI SE RENDERIZAN LOS ITEMS DE LA PÁGINA ACTUAL (currentItems) */}
+                                    {currentItems.map((product) => (
                                         <tr key={product._id} className="hover:bg-gray-50/50 transition-colors">
                                             <td className="px-4 py-5 font-bold text-gray-700">{product.code}</td>
                                             <td className="px-4 py-5 text-gray-500">{product.name}</td>
@@ -336,7 +386,7 @@ export default function OperatorRequestPage() {
                                             </td>
                                         </tr>
                                     ))}
-                                    {filteredProducts.length === 0 && (
+                                    {currentItems.length === 0 && (
                                         <tr>
                                             <td colSpan={3} className="py-10 text-center text-gray-400 italic">No se encontraron coincidencias</td>
                                         </tr>

@@ -9,6 +9,7 @@ interface IMaintenance {
     _id: string;
     product: { _id: string; code: string; name: string };
     quantity: number;
+    operator: string; // NUEVO
     entryDate: string;
     exitDate?: string;
     maintenanceDate?: string;
@@ -24,6 +25,11 @@ interface IProduct {
     category: string;
 }
 
+interface IOperator {
+    _id: string;
+    name: string;
+}
+
 export default function MantenimientoPage() {
     const router = useRouter();
     const [initials, setInitials] = useState("...");
@@ -32,12 +38,14 @@ export default function MantenimientoPage() {
     // Datos
     const [maintenanceList, setMaintenanceList] = useState<IMaintenance[]>([]);
     const [products, setProducts] = useState<IProduct[]>([]);
+    const [operators, setOperators] = useState<IOperator[]>([]); // Lista de operadores
     const [loading, setLoading] = useState(false);
 
     // Formulario
-    const [isDynamic, setIsDynamic] = useState(false); // Toggle
+    const [isDynamic, setIsDynamic] = useState(false); // Switch Dinámico / Estándar
     const [selectedProductId, setSelectedProductId] = useState('');
     const [quantity, setQuantity] = useState('1');
+    const [selectedOperator, setSelectedOperator] = useState(''); // NUEVO
     const [observation, setObservation] = useState('');
     const [maintenanceDate, setMaintenanceDate] = useState('');
 
@@ -60,9 +68,20 @@ export default function MantenimientoPage() {
         } catch (err) { console.error(err); }
     };
 
+    const fetchOperators = async () => {
+        try {
+            const res = await fetch('/api/operators');
+            if (res.ok) {
+                const data = await res.json();
+                setOperators(data);
+            }
+        } catch (err) { console.error("Error al cargar operadores:", err); }
+    };
+
     useEffect(() => {
         fetchMaintenance();
         fetchTools();
+        fetchOperators();
         const userData = localStorage.getItem("user");
         if (userData) {
             try {
@@ -80,6 +99,7 @@ export default function MantenimientoPage() {
             "Código": m.product?.code || 'N/A',
             "Producto": m.product?.name || '---',
             "Cantidad": m.quantity,
+            "Operador Solicita": m.operator || 'Sin Asignar',
             "Fecha Ingreso": new Date(m.entryDate).toLocaleDateString('es-MX'),
             "Fecha Salida": m.exitDate ? new Date(m.exitDate).toLocaleDateString('es-MX') : 'En taller',
             "Estado": m.status,
@@ -100,6 +120,7 @@ export default function MantenimientoPage() {
     const handleEntry = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!selectedProductId) return alert("Selecciona un producto");
+        if (!selectedOperator) return alert("Selecciona el operador solicitante");
         if (isDynamic && !maintenanceDate) return alert("Selecciona la fecha del mantenimiento");
         setLoading(true);
 
@@ -110,6 +131,7 @@ export default function MantenimientoPage() {
                 body: JSON.stringify({
                     productId: selectedProductId,
                     quantity: parseInt(quantity),
+                    operator: selectedOperator,
                     observation,
                     isDynamic,
                     maintenanceDate: isDynamic ? maintenanceDate : undefined
@@ -119,14 +141,15 @@ export default function MantenimientoPage() {
             if (res.ok) {
                 setSelectedProductId(''); 
                 setQuantity('1'); 
+                setSelectedOperator('');
                 setObservation('');
                 setMaintenanceDate('');
                 fetchMaintenance();
                 fetchTools(); 
-                alert("Registro completado con éxito");
+                alert("Mantenimiento registrado con éxito");
             } else {
                 const err = await res.json();
-                alert(err.error);
+                alert(err.error || "Error al procesar");
             }
         } catch (err) { alert("Error de red"); } finally { setLoading(false); }
     };
@@ -187,7 +210,7 @@ export default function MantenimientoPage() {
 
             <div className="px-6 lg:px-10">
                 <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-                    {/* Formulario Dinámico */}
+                    {/* Panel Formulario */}
                     <div className="lg:col-span-1 bg-white p-8 rounded-2xl shadow-sm border border-gray-100 h-fit">
                         <div className="flex justify-between items-center mb-6">
                             <h2 className="text-lg font-black text-gray-800 uppercase tracking-tighter">
@@ -241,11 +264,29 @@ export default function MantenimientoPage() {
                                 />
                             </div>
 
+                            {/* Selector de Operador (Agregado para ambos modos) */}
+                            <div>
+                                <label className="text-gray-400 text-[10px] font-bold uppercase mb-1 block">Operador Solicitante</label>
+                                <div className="flex items-center border-b border-gray-200 py-1 focus-within:border-blue-500">
+                                    <select
+                                        value={selectedOperator}
+                                        onChange={(e) => setSelectedOperator(e.target.value)}
+                                        className="w-full bg-transparent text-gray-600 text-sm outline-none cursor-pointer"
+                                        required
+                                    >
+                                        <option value="">Selecciona operador...</option>
+                                        {operators.map(op => (
+                                            <option key={op._id} value={op.name}>{op.name}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+
                             {/* Campo Dinámico de Fecha de Mantenimiento */}
                             {isDynamic && (
                                 <div className="animate-in fade-in slide-in-from-top-2 duration-300">
                                     <label className="text-blue-600 text-[10px] font-bold uppercase mb-1 flex items-center gap-1">
-                                        <Icon icon="solar:calendar-bold" /> Fecha de Mantenimiento Realizado
+                                        <Icon icon="solar:calendar-bold" /> Fecha Realizada
                                     </label>
                                     <input
                                         type="date"
@@ -258,7 +299,7 @@ export default function MantenimientoPage() {
                             )}
 
                             <div>
-                                <label className="text-gray-400 text-[10px] font-bold uppercase mb-1 block">Observación / Falla</label>
+                                <label className="text-gray-400 text-[10px] font-bold uppercase mb-1 block">Problema de la Falla</label>
                                 <textarea
                                     value={observation}
                                     onChange={(e) => setObservation(e.target.value)}
@@ -294,9 +335,10 @@ export default function MantenimientoPage() {
                                     <tr className="text-[10px] text-gray-400 uppercase tracking-widest border-b border-gray-50">
                                         <th className="px-4 py-4 font-bold">Producto</th>
                                         <th className="px-4 py-4 text-center">Cant.</th>
+                                        <th className="px-4 py-4">Operador</th>
                                         <th className="px-4 py-4">Ingreso</th>
                                         <th className="px-4 py-4">Salida</th>
-                                        <th className="px-4 py-4">Observación</th>
+                                        <th className="px-4 py-4">Problema de la Falla</th>
                                         <th className="px-4 py-4 text-center">Acción</th>
                                     </tr>
                                 </thead>
@@ -312,6 +354,14 @@ export default function MantenimientoPage() {
                                                 <span className="bg-blue-50 text-blue-600 px-2 py-1 rounded-md font-bold text-xs">
                                                     {m.quantity}
                                                 </span>
+                                            </td>
+
+                                            {/* Columna Operador */}
+                                            <td className="px-4 py-5">
+                                                <div className="flex items-center gap-1.5">
+                                                    <Icon icon="solar:user-bold" className="text-blue-500 text-sm" />
+                                                    <span className="text-xs font-bold text-gray-700">{m.operator || 'N/A'}</span>
+                                                </div>
                                             </td>
 
                                             <td className="px-4 py-5">
