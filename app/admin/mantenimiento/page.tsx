@@ -596,7 +596,7 @@ export default function MantenimientoPage() {
                                     <textarea
                                         value={reason}
                                         onChange={(e) => setReason(e.target.value)}
-                                        className="w-full border border-gray-100 bg-gray-50 rounded-xl p-3 text-sm outline-none focus:border-blue-300 h-20 resize-none"
+                                        className="w-full border border-gray-100 text-gray-500 bg-gray-50 rounded-xl p-3 text-sm outline-none focus:border-blue-300 h-20 resize-none"
                                         placeholder="Descripción breve del fallo o causa del servicio..."
                                         required
                                     />
