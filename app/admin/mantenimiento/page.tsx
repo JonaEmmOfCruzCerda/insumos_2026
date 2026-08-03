@@ -211,11 +211,11 @@ const SignaturePadCard = ({ title, initialSignatureUrl, onSaveSignature, onClear
 // --- Piezas de apoyo para la hoja de impresión (PrintSheet) ---
 const PrintSection = ({ title, icon, children }: { title: string; icon: string; children: React.ReactNode }) => (
     <section>
-        <div className="flex items-center gap-1.5 mb-2">
+        <div className="flex items-center gap-1.5 mb-8 mt-3">
             <div className="w-4 h-4 rounded-[4px] bg-[#551856]/[0.1] flex items-center justify-center">
-                <Icon icon={icon} className="text-[10px] text-[#551856]" />
+                <Icon icon={icon} className="text-[18px] text-[#551856]" />
             </div>
-            <h2 className="text-[10px] font-black text-[#551856] uppercase tracking-[0.14em]">{title}</h2>
+            <h2 className="text-[15px] font-medium text-[#551856] uppercase tracking-[0.14em]">{title}</h2>
         </div>
         {children}
     </section>
@@ -223,7 +223,7 @@ const PrintSection = ({ title, icon, children }: { title: string; icon: string; 
 
 const PrintField = ({ label, value, mono = false }: { label: string; value?: string | number | null; mono?: boolean }) => (
     <div className="min-w-0">
-        <span className="text-[9px] font-bold text-[#a1a1aa] uppercase tracking-[0.1em] block mb-0.5">{label}</span>
+        <span className="text-[12px] font-medium text-[#a1a1aa] uppercase tracking-[0.1em] block mb-0.5">{label}</span>
         <span className={`text-[12px] text-[#18181b] block truncate ${mono ? 'font-mono font-semibold' : 'font-medium'}`}>
             {value || '—'}
         </span>
@@ -232,9 +232,9 @@ const PrintField = ({ label, value, mono = false }: { label: string; value?: str
 
 const PrintSignatureLine = ({ label, url }: { label: string; url?: string }) => (
     <div className="flex flex-col items-center">
-        <div className="h-9 flex items-end justify-center mb-1.5">
+        <div className="h-20  w-20 flex items-end justify-center mb-1.5">
             {url ? (
-                <img src={url} alt={label} className="h-8 object-contain" />
+                <img src={url} alt={label} className="h-20 object-contain" />
             ) : (
                 <span className="text-[10px] text-[#d4d4d8] italic">Sin firma</span>
             )}
@@ -599,10 +599,9 @@ export default function MantenimientoPage() {
                 {/* Encabezado */}
                 <header className='flex items-start justify-between pb-4 border-b-2 border-[#551856] shrink-0'>
                     <div className='flex items-center gap-5'>
-                        <Image src={logoRequiez} alt='Logo Requiez' width={130} height={38} className='object-contain' priority />
+                        <Image src={logoRequiez} alt='Logo Requiez' width={200} className='object-contain' priority />
                         <div className='pl-5 border-l border-[#e4e4e7]'>
                             <h1 className='text-lg font-black tracking-tight text-[#18181b] leading-none flex items-center gap-2'>
-                                <Icon icon='solar:settings-bold' className='text-[#551856] text-base' />
                                 Orden de Mantenimiento
                             </h1>
                             <div className='flex items-center gap-2.5 mt-1.5'>
@@ -644,7 +643,7 @@ export default function MantenimientoPage() {
                     {/* Columna izquierda */}
                     <div className='flex flex-col gap-5 min-w-0'>
                         <PrintSection title='Datos Generales' icon='solar:user-id-bold'>
-                            <div className='grid grid-cols-4 gap-4'>
+                            <div className='grid grid-cols-4 gap-4 mb-8'>
                                 <PrintField label='Operador' value={record.operator} />
                                 <PrintField label='Área' value={record.area} />
                                 <PrintField label='Equipo' value={record.product?.code || record.product?.name} />
@@ -659,9 +658,9 @@ export default function MantenimientoPage() {
                         </PrintSection>
 
                         <PrintSection title='Descripción del Trabajo' icon='solar:document-text-bold'>
-                            <div className='grid grid-cols-2 gap-6'>
+                            <div className='grid grid-cols-2 gap-6 mb-8'>
                                 <div className='min-w-0'>
-                                    <span className='text-[9px] font-bold text-[#a1a1aa] uppercase tracking-[0.1em] block mb-1'>Motivo / Falla Reportada</span>
+                                    <span className='text-[12px] font-medium text-[#a1a1aa] uppercase tracking-[0.1em] block mb-1'>Motivo / Falla Reportada</span>
                                     <p className='text-[12px] font-medium text-[#18181b] leading-snug'>{record.reason || '—'}</p>
                                 </div>
                                 <div className='min-w-0'>
@@ -673,7 +672,7 @@ export default function MantenimientoPage() {
 
                         <PrintSection title='Puntos Verificados' icon='solar:checklist-minimalistic-bold'>
                             {record.checklist && record.checklist.length > 0 ? (
-                                <div className='flex flex-wrap gap-1.5'>
+                                <div className='flex flex-wrap gap-1.5 pt-5'>
                                     {record.checklist.map((item, i) => (
                                         <span key={i} className='flex items-center gap-1.5 bg-emerald-50 text-emerald-700 text-[10px] font-semibold px-2 py-1 rounded-md border border-emerald-100'>
                                             <span className='w-1 h-1 rounded-full bg-emerald-500 shrink-0' />
@@ -694,7 +693,7 @@ export default function MantenimientoPage() {
                                 <PrintField label='Inicio' value={record.startTime || '00:00'} mono />
                                 <PrintField label='Fin' value={record.endTime || '00:00'} mono />
                             </div>
-                            <div className='mt-3 pt-3 border-t border-dashed border-[#e4e4e7]'>
+                            <div className='mt-3 pt-3 border-t border-dashed border-[#e4e4e7] mt-8'>
                                 <span className='text-[9px] font-bold text-[#a1a1aa] uppercase tracking-[0.1em] block mb-0.5'>Duración Total</span>
                                 <span className='text-lg font-black text-[#551856] font-mono'>{record.totalTime || '0 min'}</span>
                             </div>
@@ -702,7 +701,7 @@ export default function MantenimientoPage() {
 
                         <PrintSection title='Refacciones' icon='solar:box-bold'>
                             {record.spareParts && record.spareParts.length > 0 ? (
-                                <div className='flex flex-col gap-2'>
+                                <div className='flex flex-col gap-2 mt-8'>
                                     {record.spareParts.map((sp, i) => (
                                         <div key={i} className='flex items-start justify-between gap-2 text-[11px] pb-2 border-b border-[#f4f4f5] last:border-0 last:pb-0'>
                                             <div className='min-w-0'>
