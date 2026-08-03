@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import Image from 'next/image';
-import { QRCodeSVG } from 'qrcode.react';
 
 // Carga de la imagen del logo
 import logoRequiez from '@/app/assets/logo-requiez.png';
@@ -209,6 +208,46 @@ const SignaturePadCard = ({ title, initialSignatureUrl, onSaveSignature, onClear
     );
 };
 
+// --- Piezas de apoyo para la hoja de impresión (PrintSheet) ---
+const PrintSection = ({ title, icon, children }: { title: string; icon: string; children: React.ReactNode }) => (
+    <section>
+        <div className="flex items-center gap-1.5 mb-2">
+            <div className="w-4 h-4 rounded-[4px] bg-[#551856]/[0.1] flex items-center justify-center">
+                <Icon icon={icon} className="text-[10px] text-[#551856]" />
+            </div>
+            <h2 className="text-[10px] font-black text-[#551856] uppercase tracking-[0.14em]">{title}</h2>
+        </div>
+        {children}
+    </section>
+);
+
+const PrintField = ({ label, value, mono = false }: { label: string; value?: string | number | null; mono?: boolean }) => (
+    <div className="min-w-0">
+        <span className="text-[9px] font-bold text-[#a1a1aa] uppercase tracking-[0.1em] block mb-0.5">{label}</span>
+        <span className={`text-[12px] text-[#18181b] block truncate ${mono ? 'font-mono font-semibold' : 'font-medium'}`}>
+            {value || '—'}
+        </span>
+    </div>
+);
+
+const PrintSignatureLine = ({ label, url }: { label: string; url?: string }) => (
+    <div className="flex flex-col items-center">
+        <div className="h-9 flex items-end justify-center mb-1.5">
+            {url ? (
+                <img src={url} alt={label} className="h-8 object-contain" />
+            ) : (
+                <span className="text-[10px] text-[#d4d4d8] italic">Sin firma</span>
+            )}
+        </div>
+        <div className="w-52 border-t border-[#d4d4d8] pt-1.5 text-center">
+            <span className="text-[9px] font-bold text-[#71717a] uppercase tracking-[0.14em] flex items-center justify-center gap-1">
+                <Icon icon="solar:pen-2-bold" className="text-[10px] text-[#a1a1aa]" />
+                {label}
+            </span>
+        </div>
+    </div>
+);
+
 export default function MantenimientoPage() {
     const router = useRouter();
     const [initials, setInitials] = useState("...");
@@ -367,19 +406,50 @@ export default function MantenimientoPage() {
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
+    // Limpia un texto para que sea válido como nombre de archivo
+    const sanitizeFilename = (str: string) =>
+        str
+            .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // quita acentos
+            .replace(/[\/\\:*?"<>|]/g, '') // quita caracteres inválidos en nombres de archivo
+            .replace(/\s+/g, '_')
+            .trim();
+
+    // Construye el nombre "MNT-0000_CODIGO-EQUIPO" para el PDF de un registro
+    const buildPrintFilename = (record: IMaintenance) => {
+        const id = record.maintenanceId || 'MNT-0000';
+        const equipo = record.product?.code || record.product?.name || 'Equipo';
+        return sanitizeFilename(`${id}_${equipo}`);
+    };
+
+    // Cambia el título del documento (usado por el navegador como nombre sugerido al
+    // guardar el PDF), imprime, y lo restaura al cerrar el diálogo de impresión
+    const printWithFilename = (filename: string) => {
+        const originalTitle = document.title;
+        document.title = filename;
+
+        const restoreTitle = () => {
+            document.title = originalTitle;
+            window.removeEventListener('afterprint', restoreTitle);
+        };
+        window.addEventListener('afterprint', restoreTitle);
+
+        window.print();
+    };
+
     // Imprimir un solo registro
     const handlePrintSingle = (record: IMaintenance) => {
         setSelectedPrintRecord(record);
         setTimeout(() => {
-            window.print();
+            printWithFilename(buildPrintFilename(record));
         }, 150);
     };
 
     // Imprimir TODOS los registros (uno por página)
     const handlePrintAll = () => {
         setSelectedPrintRecord(null);
+        const fecha = new Date().toISOString().split('T')[0];
         setTimeout(() => {
-            window.print();
+            printWithFilename(`Reporte_Mantenimientos_${fecha}`);
         }, 150);
     };
 
@@ -504,200 +574,157 @@ export default function MantenimientoPage() {
     );
 
     // --- HOJA DE IMPRESIÓN ULTRA MINIMALISTA Y ORGANIZADA ---
+    // --- HOJA DE IMPRESIÓN HORIZONTAL ---
     const PrintSheet = ({ record }: { record: IMaintenance }) => {
-        const qrData = JSON.stringify({
-            id: record.maintenanceId || 'MNT-0000',
-            fecha: record.date ? record.date.split('T')[0] : 'N/A',
-            equipo: `${record.product?.code || ''} - ${record.product?.name || ''}`,
-            tecnico: record.operator,
-            tipo: record.type,
-            area: record.area,
-            falla: record.reason,
-            actividades: record.activities,
-            refacciones: record.spareParts?.map(s => `${s.name} (x${s.quantity})`).join(', ') || 'Ninguna',
-            horario: `${record.startTime} - ${record.endTime} (${record.totalTime})`,
-            estado: record.finalState
-        });
+        const stateStyles: Record<string, string> = {
+            'Operando correctamente': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+            'Operando con observaciones': 'bg-amber-50 text-amber-700 border-amber-200',
+            'Fuera de servicio': 'bg-red-50 text-red-700 border-red-200',
+        };
+        const stateStyle = stateStyles[record.finalState] || 'bg-gray-50 text-gray-500 border-gray-200';
+        const stateIcons: Record<string, string> = {
+            'Operando correctamente': 'solar:check-circle-bold',
+            'Operando con observaciones': 'solar:danger-triangle-bold',
+            'Fuera de servicio': 'solar:close-circle-bold',
+        };
+        const stateIcon = stateIcons[record.finalState] || 'solar:question-circle-bold';
+        const typeStyle = record.type === 'Preventivo'
+            ? 'bg-[#551856]/[0.08] text-[#551856] border-[#551856]/20'
+            : 'bg-amber-50 text-amber-700 border-amber-200';
+        const typeIcon = record.type === 'Preventivo' ? 'solar:shield-check-bold' : 'solar:wrench-bold';
 
         return (
-            <div className='print-page bg-white font-sans text-[#000000] flex flex-col justify-between p-[40px_50px] h-[100vh] box-border overflow-hidden'>
-                {/* cuerpo principal */}
-                <div className='flex flex-col justify-between py-2 pt-5'>
-                    <div>
-                        <div className='flex justify-between items-start'>
-                            <div className='space-y-2'>
-                                <Image src={logoRequiez} alt='Logo Requiez' width={200} height={60} className='object-contain' priority />
-                                <div>
-                                    <h1 className='text-xl font-bold text-[#000000] pl-3 pt-5'>ORDEN DE MANTENIMIENTO</h1>
-                                    <span className='text-xs text-[#717171] font-mono uppercase pl-3 pt-5'>ID: {record.maintenanceId || 'ID DEL MANTENIMIENTO'}</span>
-                                </div>
-                            </div>
+            <div className='print-page bg-white font-sans text-[#18181b] flex flex-col p-10 h-[100vh] box-border overflow-hidden'>
 
-                            {/* Banner con el qr */}
-                            <div className='flex items-center bg-[#d9d9d9]/30 p-2.5 rounded-xl border border-[#d9d9d9]/40'>
-                                <QRCodeSVG value={qrData} size={85} level='M' includeMargin={false} />
-                                <div className='text-right pr-1'>
-                                    <span className='text-[12px] font-black text-[#551856] block pl-4'>REGISTRO</span>
-                                    <span className='text-[10px] text-[#717171] block'>Escanea para</span>
-                                    <span className='text-[10px] text-[#717171] block'>ver detalles</span>
-                                </div>
+                {/* Encabezado */}
+                <header className='flex items-start justify-between pb-4 border-b-2 border-[#551856] shrink-0'>
+                    <div className='flex items-center gap-5'>
+                        <Image src={logoRequiez} alt='Logo Requiez' width={130} height={38} className='object-contain' priority />
+                        <div className='pl-5 border-l border-[#e4e4e7]'>
+                            <h1 className='text-lg font-black tracking-tight text-[#18181b] leading-none flex items-center gap-2'>
+                                <Icon icon='solar:settings-bold' className='text-[#551856] text-base' />
+                                Orden de Mantenimiento
+                            </h1>
+                            <div className='flex items-center gap-2.5 mt-1.5'>
+                                <span className='text-[11px] font-mono font-bold text-[#551856] tracking-wide'>{record.maintenanceId || 'MNT-0000'}</span>
+                                <span className='text-[10px] text-[#d4d4d8]'>•</span>
+                                <span className='text-[11px] font-medium text-[#71717a]'>
+                                    {record.date ? new Date(record.date.split('T')[0] + 'T00:00:00').toLocaleDateString('es-MX', { day: '2-digit', month: 'long', year: 'numeric' }) : 'dd/mm/aaaa'}
+                                </span>
                             </div>
                         </div>
+                    </div>
 
-                        {/* Fecha  */}
-                        <div className='text-right mt-3'>
-                            <span className='text-[12px] font-bold text-[#551856] uppercase mb-0.5 tracking-widest block'>Fecha</span>
-                            <span className="text-sm font-medium text-[#717171]">
-                                {record.date ? new Date(record.date.split('T')[0] + 'T00:00:00').toLocaleDateString('es-MX') : 'dd/mm/aaaa'}
+                    <div className='flex items-center gap-4'>
+                        <div className='text-right'>
+                            <span className='text-[9px] font-bold text-[#a1a1aa] uppercase tracking-[0.15em] block mb-1'>Estado Final</span>
+                            <span className={`text-[11px] font-bold px-3 py-1 rounded-full border inline-flex items-center gap-1.5 ${stateStyle}`}>
+                                <Icon icon={stateIcon} className='text-[12px]' />
+                                {record.finalState || 'Sin evaluar'}
                             </span>
                         </div>
+                        <Link
+                            href={`/admin/mantenimiento/${record._id}`}
+                            target='_blank'
+                            rel='noopener noreferrer'
+                            className='flex flex-col items-center justify-center gap-1 bg-[#551856] text-white rounded-xl px-4 py-2.5 min-w-[140px] hover:opacity-90 transition-opacity'
+                        >
+                            <div className='flex items-center gap-1.5'>
+                                <Icon icon='solar:link-round-angle-bold' className='text-sm' />
+                                <span className='text-[10px] font-black uppercase tracking-wide'>Ver Registro Digital</span>
+                            </div>
+                            <span className='text-[8px] font-mono text-white/60'>{record.maintenanceId || 'MNT-0000'}</span>
+                        </Link>
                     </div>
+                </header>
 
-                    {/* Datos generales */}
-                    <div className='mt-[30px]'>
-                        <div className='border-b border-[#551856]/15'>
-                            <h2 className='text-[15px] font-bold text-[#551856] uppercase'>Datos Generales</h2>
-                        </div>
-                        <div className='grid grid-cols-4 gap-6 pt-4 text-xs mt-3'>
-                            <div>
-                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Operador</span>
-                                <span className='font-extralight text-[#363636]'>{record.operator || 'Operador'}</span>
-                            </div>
-                            <div>
-                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Área</span>
-                                <span className='font-extralight text-[#363636]'>{record.area || 'Operador'}</span>
-                            </div>
-                            <div>
-                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Tipo de Mantenimiento</span>
-                                <span className='font-extralight text-[#363636]'>{record.type || 'Operador'}</span>
-                            </div>
-                            <div>
-                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Equipo</span>
-                                <span className='font-extralight text-[#363636]'>{record.product?.code || record.product?.name || 'abc-000'}</span>
-                            </div>
-                        </div>
-                    </div>
+                {/* Cuerpo: dos columnas (narrativa | logística) */}
+                <div className='grid grid-cols-[1.6fr_1fr] gap-9 flex-1 pt-5 min-h-0'>
 
-                    {/* Descripcion del trabajo */}
-                    <div className='mt-[60px]'>
-                        <div className='border-b border-[#551856]/15'>
-                            <h2 className='text-[15px] font-bold text-[#551856] uppercase'>Descripción del Trabajo</h2>
-                        </div>
-                        <div className='grid grid-cols-2 gap-6 pt-4 text-xs mt-3'>
-                            <div>
-                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Motivo / Falla Reportada</span>
-                                <span className='font-extralight text-[#363636]'>{record.reason || 'Falla'}</span>
+                    {/* Columna izquierda */}
+                    <div className='flex flex-col gap-5 min-w-0'>
+                        <PrintSection title='Datos Generales' icon='solar:user-id-bold'>
+                            <div className='grid grid-cols-4 gap-4'>
+                                <PrintField label='Operador' value={record.operator} />
+                                <PrintField label='Área' value={record.area} />
+                                <PrintField label='Equipo' value={record.product?.code || record.product?.name} />
+                                <div className='min-w-0'>
+                                    <span className='text-[9px] font-bold text-[#a1a1aa] uppercase tracking-[0.1em] block mb-0.5'>Tipo</span>
+                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded border inline-flex items-center gap-1 ${typeStyle}`}>
+                                        <Icon icon={typeIcon} className='text-[11px]' />
+                                        {record.type || 'Tipo'}
+                                    </span>
+                                </div>
                             </div>
-                            <div>
-                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Actividades Realizadas</span>
-                                <span className='font-extralight text-[#363636]'>{record.activities || 'Actividades'}</span>
-                            </div>
-                        </div>
-                    </div>
+                        </PrintSection>
 
-                    {/* Puntos verificados */}
-                    <div className='mt-[80px]'>
-                        <div className='border-b border-[#551856]/15'>
-                            <h2 className='text-[15px] font-bold text-[#551856] uppercase'>Puntos Verificados</h2>
-                        </div>
-                        <div className="pt-4">
+                        <PrintSection title='Descripción del Trabajo' icon='solar:document-text-bold'>
+                            <div className='grid grid-cols-2 gap-6'>
+                                <div className='min-w-0'>
+                                    <span className='text-[9px] font-bold text-[#a1a1aa] uppercase tracking-[0.1em] block mb-1'>Motivo / Falla Reportada</span>
+                                    <p className='text-[12px] font-medium text-[#18181b] leading-snug'>{record.reason || '—'}</p>
+                                </div>
+                                <div className='min-w-0'>
+                                    <span className='text-[9px] font-bold text-[#a1a1aa] uppercase tracking-[0.1em] block mb-1'>Actividades Realizadas</span>
+                                    <p className='text-[12px] font-medium text-[#18181b] leading-snug'>{record.activities || '—'}</p>
+                                </div>
+                            </div>
+                        </PrintSection>
+
+                        <PrintSection title='Puntos Verificados' icon='solar:checklist-minimalistic-bold'>
                             {record.checklist && record.checklist.length > 0 ? (
-                                <div className="flex flex-wrap gap-2">
+                                <div className='flex flex-wrap gap-1.5'>
                                     {record.checklist.map((item, i) => (
-                                        <span key={i} className="bg-[#D9D9D9]/30 text-[#000000] text-[11px] font-medium px-3 py-1 rounded-md border border-[#D9D9D9]/40">
+                                        <span key={i} className='flex items-center gap-1.5 bg-emerald-50 text-emerald-700 text-[10px] font-semibold px-2 py-1 rounded-md border border-emerald-100'>
+                                            <span className='w-1 h-1 rounded-full bg-emerald-500 shrink-0' />
                                             {item}
                                         </span>
                                     ))}
                                 </div>
                             ) : (
-                                <div className="flex flex-wrap gap-2">
-                                    {['punto 1', 'punto 2', 'punto 3', 'punto 4', 'punto 5'].map((item, i) => (
-                                        <span key={i} className="bg-[#D9D9D9]/30 text-[#717171] text-[11px] font-medium px-3 py-1 rounded-md">
-                                            {item}
-                                        </span>
-                                    ))}
-                                </div>
+                                <span className='text-[11px] text-[#a1a1aa] italic'>Sin puntos registrados</span>
                             )}
-                        </div>
+                        </PrintSection>
                     </div>
 
-                    {/* Refacciones y tiempos */}
-                    <div className='mt-[80px]'>
-                        <div className='border-b border-[#551856]/15'>
-                            <h2 className='text-[15px] font-bold text-[#551856] uppercase'>Puntos Verificados</h2>
-                        </div>
-                        <div className='grid grid-cols-2 gap-6 pt-4 text-xs mt-3'>
-                            <div>
-                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Refacciones</span>
-                                <span className='font-extralight text-[#363636]'>
-                                    {record.spareParts && record.spareParts.length > 0 ? (
-                                        <div className="space-y-1 mt-3">
-                                            <div className="grid grid-cols-3 text-[12px] text-[#551856] uppercase tracking-wider">
-                                                <span>Pieza</span>
-                                                <span className="text-center">Cant.</span>
-                                                <span>Notas</span>
+                    {/* Columna derecha */}
+                    <div className='flex flex-col gap-5 min-w-0 border-l border-[#e4e4e7] pl-9'>
+                        <PrintSection title='Tiempos' icon='solar:clock-circle-bold'>
+                            <div className='grid grid-cols-2 gap-4'>
+                                <PrintField label='Inicio' value={record.startTime || '00:00'} mono />
+                                <PrintField label='Fin' value={record.endTime || '00:00'} mono />
+                            </div>
+                            <div className='mt-3 pt-3 border-t border-dashed border-[#e4e4e7]'>
+                                <span className='text-[9px] font-bold text-[#a1a1aa] uppercase tracking-[0.1em] block mb-0.5'>Duración Total</span>
+                                <span className='text-lg font-black text-[#551856] font-mono'>{record.totalTime || '0 min'}</span>
+                            </div>
+                        </PrintSection>
+
+                        <PrintSection title='Refacciones' icon='solar:box-bold'>
+                            {record.spareParts && record.spareParts.length > 0 ? (
+                                <div className='flex flex-col gap-2'>
+                                    {record.spareParts.map((sp, i) => (
+                                        <div key={i} className='flex items-start justify-between gap-2 text-[11px] pb-2 border-b border-[#f4f4f5] last:border-0 last:pb-0'>
+                                            <div className='min-w-0'>
+                                                <span className='font-semibold text-[#18181b] block truncate'>{sp.name}</span>
+                                                {sp.notes && <span className='text-[10px] text-[#a1a1aa] block truncate'>{sp.notes}</span>}
                                             </div>
-                                            {record.spareParts.map((sp, i) => (
-                                                <div key={i} className="grid grid-cols-3 text-[#000000]">
-                                                    <span className="font-medium">{sp.name}</span>
-                                                    <span className="text-center font-mono">{sp.quantity}</span>
-                                                    <span className="text-[#717171]">{sp.notes || '-'}</span>
-                                                </div>
-                                            ))}
+                                            <span className='font-mono font-bold text-[#551856] bg-[#551856]/[0.08] px-1.5 rounded shrink-0'>×{sp.quantity}</span>
                                         </div>
-                                    ) : (
-                                        <div className="grid grid-cols-3 text-[10px] text-[#717171] uppercase tracking-wider">
-                                            <span>Pieza</span>
-                                            <span className="text-center">Cantidad</span>
-                                            <span>Notas</span>
-                                        </div>
-                                    )}
-                                </span>
-                            </div>
-                            <div>
-                                <span className='text-[12px] font-semibold text-[#551856] uppercase tracking-wider block mb-1'>Tiempos</span>
-                                <span className='font-extralight text-[#363636]'>
-                                    <div className="pt-1 justify-between text-[#000000] grid grid-cols-2 gap-6">
-                                        <div className="text-left">
-                                            <span className="text-[12px] text-[#551856] uppercase tracking-wider block pt-1">Horario</span>
-                                            <span className="font-mono mt-2">{record.startTime || '00:00 a.m'} - {record.endTime || '00:00 a.m'}</span>
-                                        </div>
-                                        <div className="text-left">
-                                            <span className="text-[12px] text-[#551856] uppercase tracking-wider block pt-1">Duración Total</span>
-                                            <span className="font-mono font-bold text-[#551856] mt-2">{record.totalTime || '0 min'}</span>
-                                        </div>
-                                    </div>
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* 6. FIRMAS INFERIORES */}
-                    <div className="grid grid-cols-2 gap-20 pt-[100px]">
-                        <div className="flex flex-col items-center">
-                            {record.signatureOperatorUrl ? (
-                                <img src={record.signatureOperatorUrl} alt="Firma operador" className="h-10 object-contain mb-1" />
+                                    ))}
+                                </div>
                             ) : (
-                                <div className="h-10" />
+                                <span className='text-[11px] text-[#a1a1aa] italic'>Sin refacciones utilizadas</span>
                             )}
-                            <div className="w-48 border-t border-[#717171]/30 pt-2 text-center">
-                                <span className="text-[10px] font-bold text-[#551856] uppercase tracking-widest block">Firma Operador</span>
-                            </div>
-                        </div>
-
-                        <div className="flex flex-col items-center">
-                            {record.signatureSupervisorUrl ? (
-                                <img src={record.signatureSupervisorUrl} alt="Firma supervisor" className="h-10 object-contain mb-1" />
-                            ) : (
-                                <div className="h-10" />
-                            )}
-                            <div className="w-48 border-t border-[#717171]/30 pt-2 text-center">
-                                <span className="text-[10px] font-bold text-[#551856] uppercase tracking-widest block">Firma Supervisor</span>
-                            </div>
-                        </div>
+                        </PrintSection>
                     </div>
-
                 </div>
+
+                {/* Firmas inferiores */}
+                <footer className='grid grid-cols-2 gap-24 pt-6 mt-2 border-t border-[#e4e4e7] shrink-0'>
+                    <PrintSignatureLine label='Firma Operador' url={record.signatureOperatorUrl} />
+                    <PrintSignatureLine label='Firma Supervisor' url={record.signatureSupervisorUrl} />
+                </footer>
             </div>
         );
     };
@@ -709,7 +736,7 @@ export default function MantenimientoPage() {
             {/* ESTILOS DE IMPRESIÓN RECURSIVOS - IMPRESIÓN PÁGINA COMPLETA POR REGISTRO */}
             <style jsx global>{`
     @page {
-        size: A4 portrait;
+        size: A4 landscape; /* <-- Cambiado de portrait a landscape */
         margin: 0mm;
     }
     @media print {
@@ -732,7 +759,7 @@ export default function MantenimientoPage() {
             position: absolute;
             left: 0;
             top: 0;
-            width: 100%;
+            width: 100vw;
         }
         .print-page {
             width: 100vw !important;
