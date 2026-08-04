@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { Icon } from '@iconify/react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -208,7 +208,6 @@ const SignaturePadCard = ({ title, initialSignatureUrl, onSaveSignature, onClear
     );
 };
 
-// --- Piezas de apoyo para la hoja de impresión (PrintSheet) ---
 const PrintSection = ({ title, icon, children }: { title: string; icon: string; children: React.ReactNode }) => (
     <section>
         <div className="flex items-center gap-1.5 mb-8 mt-3">
@@ -232,7 +231,7 @@ const PrintField = ({ label, value, mono = false }: { label: string; value?: str
 
 const PrintSignatureLine = ({ label, url }: { label: string; url?: string }) => (
     <div className="flex flex-col items-center">
-        <div className="h-20  w-20 flex items-end justify-center mb-1.5">
+        <div className="h-20 w-20 flex items-end justify-center mb-1.5">
             {url ? (
                 <img src={url} alt={label} className="h-20 object-contain" />
             ) : (
@@ -263,6 +262,11 @@ export default function MantenimientoPage() {
 
     const [productSearch, setProductSearch] = useState('');
     const [selectedProduct, setSelectedProduct] = useState<IProduct | null>(null);
+
+    // --- ESTADOS DE BÚSQUEDA Y PAGINACIÓN PARA LA TABLA DE HISTORIAL ---
+    const [tableSearch, setTableSearch] = useState('');
+    const [currentPage, setCurrentPage] = useState(1);
+    const [rowsPerPage, setRowsPerPage] = useState(15);
 
     const [operator, setOperator] = useState('');
     const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
@@ -349,6 +353,26 @@ export default function MantenimientoPage() {
         }
     }, []);
 
+    // --- LÓGICA DE FILTRADO Y PAGINACIÓN DEL HISTORIAL ---
+    const filteredMaintenanceList = useMemo(() => {
+        return maintenanceList.filter(m => {
+            const query = tableSearch.toLowerCase();
+            const idMatch = (m.maintenanceId || '').toLowerCase().includes(query);
+            const codeMatch = (m.product?.code || '').toLowerCase().includes(query);
+            const nameMatch = (m.product?.name || '').toLowerCase().includes(query);
+            const operatorMatch = (m.operator || '').toLowerCase().includes(query);
+            const reasonMatch = (m.reason || '').toLowerCase().includes(query);
+            return idMatch || codeMatch || nameMatch || operatorMatch || reasonMatch;
+        });
+    }, [maintenanceList, tableSearch]);
+
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [tableSearch, rowsPerPage]);
+
+    const totalPages = Math.ceil(filteredMaintenanceList.length / rowsPerPage);
+    const currentMaintenanceItems = filteredMaintenanceList.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
+
     const resetForm = () => {
         setEditingId(null);
         setSelectedProduct(null);
@@ -406,23 +430,19 @@ export default function MantenimientoPage() {
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
-    // Limpia un texto para que sea válido como nombre de archivo
     const sanitizeFilename = (str: string) =>
         str
-            .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // quita acentos
-            .replace(/[\/\\:*?"<>|]/g, '') // quita caracteres inválidos en nombres de archivo
+            .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+            .replace(/[\/\\:*?"<>|]/g, '')
             .replace(/\s+/g, '_')
             .trim();
 
-    // Construye el nombre "MNT-0000_CODIGO-EQUIPO" para el PDF de un registro
     const buildPrintFilename = (record: IMaintenance) => {
         const id = record.maintenanceId || 'MNT-0000';
         const equipo = record.product?.code || record.product?.name || 'Equipo';
         return sanitizeFilename(`${id}_${equipo}`);
     };
 
-    // Cambia el título del documento (usado por el navegador como nombre sugerido al
-    // guardar el PDF), imprime, y lo restaura al cerrar el diálogo de impresión
     const printWithFilename = (filename: string) => {
         const originalTitle = document.title;
         document.title = filename;
@@ -436,7 +456,6 @@ export default function MantenimientoPage() {
         window.print();
     };
 
-    // Imprimir un solo registro
     const handlePrintSingle = (record: IMaintenance) => {
         setSelectedPrintRecord(record);
         setTimeout(() => {
@@ -444,7 +463,6 @@ export default function MantenimientoPage() {
         }, 150);
     };
 
-    // Imprimir TODOS los registros (uno por página)
     const handlePrintAll = () => {
         setSelectedPrintRecord(null);
         const fecha = new Date().toISOString().split('T')[0];
@@ -535,9 +553,9 @@ export default function MantenimientoPage() {
     };
 
     const exportToExcel = () => {
-        if (maintenanceList.length === 0) return alert("No hay registros para exportar");
+        if (filteredMaintenanceList.length === 0) return alert("No hay registros para exportar");
 
-        const dataToExport = maintenanceList.map(m => ({
+        const dataToExport = filteredMaintenanceList.map(m => ({
             "ID Mantenimiento": m.maintenanceId || 'N/A',
             "Fecha": m.date ? new Date(m.date).toLocaleDateString('es-MX', { timeZone: 'UTC' }) : 'N/A',
             "Código Equipo": m.product?.code || 'N/A',
@@ -573,8 +591,6 @@ export default function MantenimientoPage() {
         p.name.toLowerCase().includes(productSearch.toLowerCase())
     );
 
-    // --- HOJA DE IMPRESIÓN ULTRA MINIMALISTA Y ORGANIZADA ---
-    // --- HOJA DE IMPRESIÓN HORIZONTAL ---
     const PrintSheet = ({ record }: { record: IMaintenance }) => {
         const stateStyles: Record<string, string> = {
             'Operando correctamente': 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -595,8 +611,6 @@ export default function MantenimientoPage() {
 
         return (
             <div className='print-page bg-white font-sans text-[#18181b] flex flex-col p-10 h-[100vh] box-border overflow-hidden'>
-
-                {/* Encabezado */}
                 <header className='flex items-start justify-between pb-4 border-b-2 border-[#551856] shrink-0'>
                     <div className='flex items-center gap-5'>
                         <Image src={logoRequiez} alt='Logo Requiez' width={200} className='object-contain' priority />
@@ -637,10 +651,7 @@ export default function MantenimientoPage() {
                     </div>
                 </header>
 
-                {/* Cuerpo: dos columnas (narrativa | logística) */}
                 <div className='grid grid-cols-[1.6fr_1fr] gap-9 flex-1 pt-5 min-h-0'>
-
-                    {/* Columna izquierda */}
                     <div className='flex flex-col gap-5 min-w-0'>
                         <PrintSection title='Datos Generales' icon='solar:user-id-bold'>
                             <div className='grid grid-cols-4 gap-4 mb-8'>
@@ -686,7 +697,6 @@ export default function MantenimientoPage() {
                         </PrintSection>
                     </div>
 
-                    {/* Columna derecha */}
                     <div className='flex flex-col gap-5 min-w-0 border-l border-[#e4e4e7] pl-9'>
                         <PrintSection title='Tiempos' icon='solar:clock-circle-bold'>
                             <div className='grid grid-cols-2 gap-4'>
@@ -719,7 +729,6 @@ export default function MantenimientoPage() {
                     </div>
                 </div>
 
-                {/* Firmas inferiores */}
                 <footer className='grid grid-cols-2 gap-24 pt-6 mt-2 border-t border-[#e4e4e7] shrink-0'>
                     <PrintSignatureLine label='Firma Operador' url={record.signatureOperatorUrl} />
                     <PrintSignatureLine label='Firma Supervisor' url={record.signatureSupervisorUrl} />
@@ -730,51 +739,47 @@ export default function MantenimientoPage() {
 
     return (
         <main className="min-h-screen bg-[#f4f7fa] pb-20" onClick={() => setMenuOpen(false)}>
-
-            {/* ESTILOS DE IMPRESIÓN RECURSIVOS - IMPRESIÓN PÁGINA COMPLETA POR REGISTRO */}
-            {/* ESTILOS DE IMPRESIÓN RECURSIVOS - IMPRESIÓN PÁGINA COMPLETA POR REGISTRO */}
             <style jsx global>{`
-    @page {
-        size: A4 landscape; /* <-- Cambiado de portrait a landscape */
-        margin: 0mm;
-    }
-    @media print {
-        html, body {
-            margin: 0 !important;
-            padding: 0 !important;
-            background: #ffffff !important;
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
-            height: 100% !important;
-            overflow: hidden !important;
-        }
-        body * {
-            visibility: hidden;
-        }
-        #print-section, #print-section * {
-            visibility: visible;
-        }
-        #print-section {
-            position: absolute;
-            left: 0;
-            top: 0;
-            width: 100vw;
-        }
-        .print-page {
-            width: 100vw !important;
-            height: 100vh !important;
-            max-height: 100vh !important;
-            page-break-after: always;
-            break-after: page;
-            page-break-inside: avoid;
-            break-inside: avoid;
-            box-sizing: border-box !important;
-            overflow: hidden !important;
-        }
-    }
-`}</style>
+                @page {
+                    size: A4 landscape;
+                    margin: 0mm;
+                }
+                @media print {
+                    html, body {
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        background: #ffffff !important;
+                        -webkit-print-color-adjust: exact;
+                        print-color-adjust: exact;
+                        height: 100% !important;
+                        overflow: hidden !important;
+                    }
+                    body * {
+                        visibility: hidden;
+                    }
+                    #print-section, #print-section * {
+                        visibility: visible;
+                    }
+                    #print-section {
+                        position: absolute;
+                        left: 0;
+                        top: 0;
+                        width: 100vw;
+                    }
+                    .print-page {
+                        width: 100vw !important;
+                        height: 100vh !important;
+                        max-height: 100vh !important;
+                        page-break-after: always;
+                        break-after: page;
+                        page-break-inside: avoid;
+                        break-inside: avoid;
+                        box-sizing: border-box !important;
+                        overflow: hidden !important;
+                    }
+                }
+            `}</style>
 
-            {/* Header */}
             <header className="flex justify-between items-center mb-8 p-4 bg-white/80 backdrop-blur-md border-b border-white shadow-sm sticky top-0 z-50">
                 <div className="flex items-center gap-4">
                     <div className="hidden md:flex items-center gap-2">
@@ -816,9 +821,10 @@ export default function MantenimientoPage() {
 
             <div className="px-4 lg:px-8 max-w-[1920px] mx-auto">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-
-                    {/* --- FORMULARIO DE MANTENIMIENTO --- */}
+                    
+                    {/* --- FORMULARIO --- */}
                     <div className="lg:col-span-4 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                        {/* (Formulario idéntico al original...) */}
                         <div className="flex items-center justify-between mb-6 pb-4 border-b border-gray-100">
                             <div className="flex items-center gap-3">
                                 <div className={`p-3 rounded-xl ${editingId ? 'bg-amber-50 text-amber-600' : 'bg-blue-50 text-blue-600'}`}>
@@ -845,8 +851,6 @@ export default function MantenimientoPage() {
                         </div>
 
                         <form onSubmit={handleSubmit} className="space-y-6">
-
-                            {/* 1. Datos Generales */}
                             <div className="space-y-4">
                                 <h3 className="text-xs font-black text-blue-600 uppercase tracking-widest flex items-center gap-2">
                                     <Icon icon="solar:info-circle-bold" /> 1. Datos Generales
@@ -943,7 +947,6 @@ export default function MantenimientoPage() {
 
                             <hr className="border-gray-100" />
 
-                            {/* 2. Descripción */}
                             <div className="space-y-4">
                                 <h3 className="text-xs font-black text-blue-600 uppercase tracking-widest flex items-center gap-2">
                                     <Icon icon="solar:document-text-bold" /> 2. Descripción del Trabajo
@@ -974,7 +977,6 @@ export default function MantenimientoPage() {
 
                             <hr className="border-gray-100" />
 
-                            {/* 3. Checklist */}
                             <div className="space-y-3">
                                 <h3 className="text-xs font-black text-blue-600 uppercase tracking-widest flex items-center gap-2">
                                     <Icon icon="solar:check-square-bold" /> 3. Puntos Verificados
@@ -1006,7 +1008,6 @@ export default function MantenimientoPage() {
 
                             <hr className="border-gray-100" />
 
-                            {/* 4. Refacciones */}
                             <div className="space-y-3">
                                 <h3 className="text-xs font-black text-blue-600 uppercase tracking-widest flex items-center gap-2">
                                     <Icon icon="solar:box-bold" /> 4. Refacciones
@@ -1068,7 +1069,6 @@ export default function MantenimientoPage() {
 
                             <hr className="border-gray-100" />
 
-                            {/* 5. Tiempos */}
                             <div className="space-y-3">
                                 <h3 className="text-xs font-black text-blue-600 uppercase tracking-widest flex items-center gap-2">
                                     <Icon icon="solar:clock-circle-bold" /> 5. Tiempos
@@ -1104,7 +1104,6 @@ export default function MantenimientoPage() {
 
                             <hr className="border-gray-100" />
 
-                            {/* 6. Estado Final y Firmas */}
                             <div className="space-y-4">
                                 <h3 className="text-xs font-black text-blue-600 uppercase tracking-widest flex items-center gap-2">
                                     <Icon icon="solar:verified-check-bold" /> 6. Estado Final y Firmas
@@ -1153,32 +1152,86 @@ export default function MantenimientoPage() {
                         </form>
                     </div>
 
-                    {/* --- HISTORIAL DE REPORTES --- */}
+                    {/* --- HISTORIAL DE REPORTES CON BÚSQUEDA Y PAGINACIÓN --- */}
                     <div className="lg:col-span-8 bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col">
-                        <div className="flex justify-between items-center mb-6 pb-4 border-b border-gray-100">
+                        <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center mb-6 pb-4 border-b border-gray-100 gap-4">
                             <div>
                                 <h2 className="text-lg font-black text-gray-800 uppercase tracking-tight">Historial de Reportes</h2>
-                                <p className="text-[11px] font-semibold text-gray-400">Total de registros: {maintenanceList.length}</p>
+                                <p className="text-[11px] font-semibold text-gray-400">
+                                    Mostrando {filteredMaintenanceList.length} de {maintenanceList.length} registros filtrados
+                                </p>
                             </div>
-                            <div className="flex gap-2">
-                                <button
-                                    onClick={handlePrintAll}
-                                    className="bg-blue-50 text-blue-600 px-4 py-2 rounded-xl border border-blue-100 hover:bg-blue-600 hover:text-white transition-all font-bold text-[10px] uppercase tracking-widest flex items-center gap-2 shadow-sm"
+
+                            <div className="flex flex-wrap items-center gap-3 w-full xl:w-auto">
+                                {/* Input de Búsqueda */}
+                                <div className="relative w-full sm:w-64">
+                                    <Icon icon="solar:magnifer-linear" className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-lg" />
+                                    <input
+                                        type="text"
+                                        placeholder="Buscar por ID, código, equipo..."
+                                        value={tableSearch}
+                                        onChange={(e) => setTableSearch(e.target.value)}
+                                        className="w-full pl-10 pr-4 py-2 bg-gray-50 border border-gray-100 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-gray-700"
+                                    />
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        onClick={handlePrintAll}
+                                        className="bg-blue-50 text-blue-600 px-3 py-2 rounded-xl border border-blue-100 hover:bg-blue-600 hover:text-white transition-all font-bold text-[10px] uppercase tracking-widest flex items-center gap-1.5 shadow-sm"
+                                    >
+                                        <Icon icon="solar:printer-bold" className="text-base" />
+                                        PDF
+                                    </button>
+                                    <button
+                                        onClick={exportToExcel}
+                                        className="bg-green-50 text-green-600 px-3 py-2 rounded-xl border border-green-100 hover:bg-green-600 hover:text-white transition-all font-bold text-[10px] uppercase tracking-widest flex items-center gap-1.5 shadow-sm"
+                                    >
+                                        <Icon icon="solar:file-download-bold" className="text-base" />
+                                        Excel
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Controles superiores de Paginación y Selector de filas */}
+                        <div className="flex justify-between items-center mb-4 text-xs text-gray-600">
+                            <div className="flex items-center gap-2">
+                                <span className="text-[10px] font-bold text-gray-400 uppercase">Registros por página:</span>
+                                <select
+                                    value={rowsPerPage}
+                                    onChange={(e) => setRowsPerPage(Number(e.target.value))}
+                                    className="border border-gray-200 rounded-lg px-2 py-1 bg-white font-bold text-xs outline-none cursor-pointer"
                                 >
-                                    <Icon icon="solar:printer-bold" className="text-lg" />
-                                    Imprimir Todo (PDF)
+                                    <option value={5}>5</option>
+                                    <option value={15}>15</option>
+                                    <option value={25}>25</option>
+                                    <option value={50}>50</option>
+                                </select>
+                            </div>
+
+                            <div className="flex items-center gap-2 bg-gray-50 rounded-xl px-3 py-1 border border-gray-200">
+                                <button
+                                    onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                                    disabled={currentPage === 1}
+                                    className="p-1 text-gray-400 hover:text-blue-600 disabled:opacity-30 transition-opacity"
+                                >
+                                    <Icon icon="solar:alt-arrow-left-bold" className="text-lg" />
                                 </button>
+                                <span className="text-[11px] font-black text-gray-500 uppercase tracking-widest mx-2 min-w-[50px] text-center">
+                                    {currentPage} / {totalPages || 1}
+                                </span>
                                 <button
-                                    onClick={exportToExcel}
-                                    className="bg-green-50 text-green-600 px-4 py-2 rounded-xl border border-green-100 hover:bg-green-600 hover:text-white transition-all font-bold text-[10px] uppercase tracking-widest flex items-center gap-2 shadow-sm"
+                                    onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                                    disabled={currentPage === totalPages || totalPages === 0}
+                                    className="p-1 text-gray-400 hover:text-blue-600 disabled:opacity-30 transition-opacity"
                                 >
-                                    <Icon icon="solar:file-download-bold" className="text-lg" />
-                                    Exportar Excel
+                                    <Icon icon="solar:alt-arrow-right-bold" className="text-lg" />
                                 </button>
                             </div>
                         </div>
 
-                        <div className="overflow-x-auto">
+                        <div className="overflow-x-auto flex-1">
                             <table className="w-full text-left text-xs">
                                 <thead>
                                     <tr className="text-[10px] text-gray-400 uppercase tracking-widest border-b border-gray-100 pb-2">
@@ -1203,9 +1256,8 @@ export default function MantenimientoPage() {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-100">
-                                    {Array.isArray(maintenanceList) && maintenanceList.map((m) => (
+                                    {Array.isArray(currentMaintenanceItems) && currentMaintenanceItems.map((m) => (
                                         <tr key={m._id} className="hover:bg-blue-50/40 transition-colors align-middle">
-                                            {/* Acciones */}
                                             <td className="py-3 px-2 text-center whitespace-nowrap flex items-center justify-center gap-1">
                                                 <button
                                                     onClick={() => handleEdit(m)}
@@ -1223,54 +1275,44 @@ export default function MantenimientoPage() {
                                                 </button>
                                             </td>
 
-                                            {/* ID */}
                                             <td className="py-3 px-2 font-black text-blue-600 whitespace-nowrap">
                                                 {m.maintenanceId || 'MNT-0000'}
                                             </td>
 
-                                            {/* Fecha */}
                                             <td className="py-3 px-2 text-gray-500 font-semibold whitespace-nowrap">
                                                 {m.date ? new Date(m.date.split('T')[0] + 'T00:00:00').toLocaleDateString('es-MX') : '---'}
                                             </td>
 
-                                            {/* Código Equipo */}
                                             <td className="py-3 px-2 font-bold text-gray-800 whitespace-nowrap">
                                                 {m.product?.code || 'S/N'}
                                             </td>
 
-                                            {/* Nombre Equipo */}
                                             <td className="py-3 px-2 text-gray-600 font-medium">
                                                 {m.product?.name || 'Equipo'}
                                             </td>
 
-                                            {/* Técnico */}
                                             <td className="py-3 px-2 font-bold text-gray-700 whitespace-nowrap">
                                                 {m.operator || 'N/A'}
                                             </td>
 
-                                            {/* Tipo Mantenimiento */}
                                             <td className="py-3 px-2 whitespace-nowrap">
                                                 <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded inline-block ${m.type === 'Preventivo' ? 'bg-blue-50 text-blue-600' : 'bg-amber-50 text-amber-600'}`}>
                                                     {m.type}
                                                 </span>
                                             </td>
 
-                                            {/* Área */}
                                             <td className="py-3 px-2 text-gray-500 font-semibold whitespace-nowrap">
                                                 {m.area}
                                             </td>
 
-                                            {/* Motivo */}
                                             <td className="py-3 px-2 text-gray-700 leading-tight">
                                                 {m.reason || '---'}
                                             </td>
 
-                                            {/* Actividades */}
                                             <td className="py-3 px-2 text-gray-600 leading-tight">
                                                 {m.activities || '---'}
                                             </td>
 
-                                            {/* Checklist */}
                                             <td className="py-3 px-2">
                                                 {m.checklist && m.checklist.length > 0 ? (
                                                     <div className="flex flex-wrap items-center gap-1">
@@ -1285,7 +1327,6 @@ export default function MantenimientoPage() {
                                                 )}
                                             </td>
 
-                                            {/* Refacciones */}
                                             <td className="py-3 px-2">
                                                 {m.spareParts && m.spareParts.length > 0 ? (
                                                     <div className="flex flex-col gap-0.5 justify-center">
@@ -1300,22 +1341,18 @@ export default function MantenimientoPage() {
                                                 )}
                                             </td>
 
-                                            {/* Hora Inicio */}
                                             <td className="py-3 px-2 text-gray-600 font-medium whitespace-nowrap">
                                                 {m.startTime || '--:--'}
                                             </td>
 
-                                            {/* Hora Fin */}
                                             <td className="py-3 px-2 text-gray-600 font-medium whitespace-nowrap">
                                                 {m.endTime || '--:--'}
                                             </td>
 
-                                            {/* Tiempo Total */}
                                             <td className="py-3 px-2 font-bold text-blue-600 whitespace-nowrap">
                                                 {m.totalTime || '0h 0m'}
                                             </td>
 
-                                            {/* Firma Operador */}
                                             <td className="py-3 px-2 whitespace-nowrap text-center">
                                                 <div className="flex items-center justify-center">
                                                     {m.signatureOperatorUrl ? (
@@ -1330,7 +1367,6 @@ export default function MantenimientoPage() {
                                                 </div>
                                             </td>
 
-                                            {/* Firma Supervisor */}
                                             <td className="py-3 px-2 whitespace-nowrap text-center">
                                                 <div className="flex items-center justify-center">
                                                     {m.signatureSupervisorUrl ? (
@@ -1345,7 +1381,6 @@ export default function MantenimientoPage() {
                                                 </div>
                                             </td>
 
-                                            {/* Estado Final */}
                                             <td className="py-3 px-2 text-center whitespace-nowrap">
                                                 <span className={`text-[9px] font-bold px-2 py-1 rounded-md inline-block ${m.finalState === 'Operando correctamente'
                                                     ? 'bg-green-50 text-green-600'
@@ -1361,8 +1396,8 @@ export default function MantenimientoPage() {
                                 </tbody>
                             </table>
 
-                            {maintenanceList.length === 0 && (
-                                <div className="py-20 text-center text-gray-300 italic text-sm">No hay registros guardados en la base de datos</div>
+                            {currentMaintenanceItems.length === 0 && (
+                                <div className="py-20 text-center text-gray-300 italic text-sm">No se encontraron registros coincidentes</div>
                             )}
                         </div>
                     </div>
@@ -1370,17 +1405,15 @@ export default function MantenimientoPage() {
                 </div>
             </div>
 
-            {/* --- CONTENEDOR EXCLUSIVO PARA IMPRESIÓN PDF --- */}
             <div id="print-section" className="hidden print:block">
                 {selectedPrintRecord ? (
                     <PrintSheet record={selectedPrintRecord} />
                 ) : (
-                    maintenanceList.map((record) => (
+                    filteredMaintenanceList.map((record) => (
                         <PrintSheet key={record._id} record={record} />
                     ))
                 )}
             </div>
-
         </main>
     );
 }
