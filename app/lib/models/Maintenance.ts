@@ -6,8 +6,8 @@ export interface IMaintenance extends Document {
   productId: Schema.Types.ObjectId;
   operator: string;
   date: Date;
-  type: "Preventivo" | "Correctivo";
-  area: "Costura" | "Corte" | "Montado" | "Tapizado";
+  type: "Preventivo" | "Correctivo" | "-";
+  area: "Costura" | "Corte" | "Montado" | "Tapizado" | "-";
   reason: string;
   activities: string;
   checklist: string[];

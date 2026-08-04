@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useCallback, useMemo } from 'react'; 
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Icon } from '@iconify/react';
 import { useRouter } from 'next/navigation';
 
@@ -31,11 +31,11 @@ export default function OperatorRequestPage() {
 
     const [dbProducts, setDbProducts] = useState<IProduct[]>([]);
     const [loadingTable, setLoadingTable] = useState(true);
-    
+
     // --- ESTADOS PARA BÚSQUEDA Y PAGINACIÓN ---
     const [catalogSearch, setCatalogSearch] = useState('');
     const [currentPage, setCurrentPage] = useState(1);
-    const [rowsPerPage, setRowsPerPage] = useState(10); // Puedes iniciar en 10 o 25
+    const [rowsPerPage, setRowsPerPage] = useState(10);
 
     const [code, setCode] = useState('');
     const [quantity, setQuantity] = useState('');
@@ -45,10 +45,13 @@ export default function OperatorRequestPage() {
     const [addedItems, setAddedItems] = useState<ITempItem[]>([]);
     const [submitError, setSubmitError] = useState('');
     const [loadingSubmit, setLoadingSubmit] = useState(false);
+    const [showMaintenanceCard, setShowMaintenanceCard] = useState(false);
+    const [equipmentCode, setEquipmentCode] = useState('');
+    const [showSuggestions, setShowSuggestions] = useState(false);
 
     // --- LÓGICA DE FILTRADO PARA LA TABLA ---
     const filteredProducts = useMemo(() => {
-        return dbProducts.filter(product => 
+        return dbProducts.filter(product =>
             product.code.toLowerCase().includes(catalogSearch.toLowerCase()) ||
             product.name.toLowerCase().includes(catalogSearch.toLowerCase())
         );
@@ -56,7 +59,6 @@ export default function OperatorRequestPage() {
 
     // --- LÓGICA DE PAGINACIÓN ---
     useEffect(() => {
-        // Regresa a la página 1 cada vez que se busca algo o cambian las filas
         setCurrentPage(1);
     }, [catalogSearch, rowsPerPage]);
 
@@ -104,12 +106,12 @@ export default function OperatorRequestPage() {
 
         try {
             const user = JSON.parse(userData);
-            const opId = user._id || user.id; 
-            
-            setOperator({ 
-                id: String(opId), 
-                name: user.name || 'Operador', 
-                area: user.area || 'General' 
+            const opId = user._id || user.id;
+
+            setOperator({
+                id: String(opId),
+                name: user.name || 'Operador',
+                area: user.area || 'General'
             });
 
             const savedId = localStorage.getItem("activeRequestId");
@@ -165,10 +167,10 @@ export default function OperatorRequestPage() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    operatorId: operator.id, 
-                    items: addedItems.map(i => ({ 
-                        product: i._id, 
-                        quantityRequested: i.quantity 
+                    operatorId: operator.id,
+                    items: addedItems.map(i => ({
+                        product: i._id,
+                        quantityRequested: i.quantity
                     }))
                 }),
             });
@@ -205,12 +207,21 @@ export default function OperatorRequestPage() {
         localStorage.removeItem("activeRequestStatus");
     };
 
+    const filteredCodeProducts = useMemo(() => {
+        if (!equipmentCode.trim()) return [];
+        return dbProducts.filter(product =>
+            product.code.toLowerCase().includes(equipmentCode.toLowerCase()) ||
+            product.name.toLowerCase().includes(equipmentCode.toLowerCase())
+        );
+    }, [dbProducts, equipmentCode]);
+
     if (!isAuthorized) return null;
 
     return (
         <main className="min-h-screen bg-[#f4f7fa] p-6 lg:p-10">
             {/* Header */}
             <div className="flex justify-end items-center mb-8 gap-6">
+
                 <div className="flex gap-4 items-center border border-gray-100 bg-white p-4 rounded-xl shadow-sm">
                     <div className="w-10 h-10 bg-[#0095ff] rounded-full flex items-center justify-center text-white font-bold text-xs tracking-wider">{initials}</div>
                     <div>
@@ -218,6 +229,116 @@ export default function OperatorRequestPage() {
                         <p className="text-xs text-gray-400 mt-1">{operator.area}</p>
                     </div>
                 </div>
+
+                <div className='relative'>
+                    <button
+                        onClick={() => setShowMaintenanceCard(!showMaintenanceCard)}
+                        className='text-gray-400 bg-white p-4 rounded-full border border-gray-100 shadow-sm hover:text-red-500 transition-all active:scale-90'
+                    >
+                        <Icon icon='ix:maintenance' className='text-2xl' />
+                    </button>
+
+                    {showMaintenanceCard && (
+                        <div className="absolute right-0 mt-3 w-80 bg-white rounded-2xl shadow-xl border border-gray-100 p-6 z-50 animate-in fade-in zoom-in-95 duration-200">
+                            <div className="flex justify-between items-center mb-4">
+                                <h4 className="font-bold text-gray-800 text-sm">Solicitar Mantenimiento</h4>
+                                <button
+                                    onClick={() => setShowMaintenanceCard(false)}
+                                    className="text-gray-400 hover:text-red-500 transition-colors"
+                                >
+                                    <Icon icon="solar:close-circle-bold" className="text-xl" />
+                                </button>
+                            </div>
+
+                            <div className="space-y-4">
+                                <div className="relative">
+                                    <label className="text-gray-400 text-[10px] font-bold uppercase mb-1 block">Código del Equipo</label>
+                                    <div className="flex items-center text-gray-600 border border-gray-200 rounded-xl px-3 py-2 focus-within:border-blue-500 bg-gray-50">
+                                        <Icon icon="glyphs:barcode-duo" className="text-gray-400 text-xl mr-2" />
+                                        <input
+                                            type="text"
+                                            value={equipmentCode}
+                                            onChange={(e) => {
+                                                setEquipmentCode(e.target.value);
+                                                setShowSuggestions(true);
+                                            }}
+                                            onFocus={() => setShowSuggestions(true)}
+                                            onBlur={() => {
+                                                // Pequeño retraso para permitir hacer clic en la sugerencia antes de desmontar
+                                                setTimeout(() => setShowSuggestions(false), 200);
+                                            }}
+                                            placeholder="Ej. EQ-001 o Nombre"
+                                            className="w-full outline-none text-gray-800 font-medium bg-transparent text-sm"
+                                        />
+                                    </div>
+
+                                    {/* Lista flotante de sugerencias corregida */}
+                                    {showSuggestions && filteredCodeProducts.length > 0 && (
+                                        <div className="absolute left-0 right-0 top-full bg-white border border-gray-200 shadow-2xl rounded-xl mt-1 max-h-48 overflow-y-auto z-[999] divide-y divide-gray-50">
+                                            {filteredCodeProducts.map((product) => (
+                                                <div
+                                                    key={product._id}
+                                                    onMouseDown={(e) => e.preventDefault()} // Previene que el blur cierre antes del click
+                                                    onClick={() => {
+                                                        setEquipmentCode(product.code);
+                                                        setShowSuggestions(false);
+                                                    }}
+                                                    className="p-3 hover:bg-blue-50 cursor-pointer text-xs transition-colors flex justify-between items-center bg-white"
+                                                >
+                                                    <div>
+                                                        <span className="font-bold text-gray-800">{product.code}</span>
+                                                        <span className="text-gray-500 ml-2">{product.name}</span>
+                                                    </div>
+                                                    <span className="bg-gray-100 text-gray-500 text-[9px] px-2 py-0.5 rounded font-bold uppercase">
+                                                        {product.category}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+
+                                <button
+                                    onClick={async () => {
+                                        if (!equipmentCode.trim()) {
+                                            alert("Por favor ingresa o selecciona un código de equipo.");
+                                            return;
+                                        }
+
+                                        try {
+                                            // Apuntamos a la nueva ruta de la API
+                                            const res = await fetch('/api/maintenance-request', {
+                                                method: 'POST',
+                                                headers: { 'Content-Type': 'application/json' },
+                                                body: JSON.stringify({
+                                                    equipmentCode: equipmentCode.trim(),
+                                                    operatorName: operator.name
+                                                })
+                                            });
+
+                                            const data = await res.json();
+
+                                            if (res.ok) {
+                                                alert("Mantenimiento solicitado correctamente.");
+                                                setShowMaintenanceCard(false);
+                                                setEquipmentCode('');
+                                            } else {
+                                                alert(data.error || "Ocurrió un error al registrar.");
+                                            }
+                                        } catch (error) {
+                                            console.error("Error de red:", error);
+                                            alert("Error de red al intentar guardar el registro.");
+                                        }
+                                    }}
+                                    className="w-full bg-[#0095ff] text-white py-3 rounded-xl flex items-center justify-center gap-2 font-bold hover:bg-blue-600 transition-all text-xs"
+                                >
+                                    Solicitar Registro
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+
                 <button
                     onClick={() => { localStorage.clear(); window.location.href = '/'; }}
                     className="text-gray-400 bg-white p-4 rounded-full border border-gray-100 shadow-sm hover:text-red-500 transition-all active:scale-90"
@@ -227,11 +348,11 @@ export default function OperatorRequestPage() {
             </div>
 
             <div className="flex flex-col lg:flex-row gap-10">
-                {/* Columna Izquierda: Formulario y Confirmación */}
+                {/* Columna Izquierda */}
                 <div className="lg:w-1/3 flex flex-col gap-8">
                     {activeRequestId && activeRequestId !== 'undefined' && (
                         <div className={`p-8 rounded-2xl shadow-xl border-2 transition-all duration-500 transform scale-100 ${requestStatus === 'Pendiente' ? 'bg-blue-50 border-blue-200' :
-                                requestStatus === 'Aprobada' ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'
+                            requestStatus === 'Aprobada' ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'
                             }`}>
                             <div className="flex items-center gap-4 mb-4">
                                 <Icon
@@ -303,7 +424,7 @@ export default function OperatorRequestPage() {
                     </div>
                 </div>
 
-                {/* Columna Derecha: Catálogo con Búsqueda y Paginación */}
+                {/* Columna Derecha: Catálogo */}
                 <div className="lg:w-2/3 bg-white p-8 rounded-2xl shadow-sm border border-gray-100">
                     <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center mb-6 gap-4 border-b border-gray-100 pb-4">
                         <div className="flex items-center gap-3">
@@ -312,12 +433,11 @@ export default function OperatorRequestPage() {
                                 {filteredProducts.length} prod.
                             </span>
                         </div>
-                        
+
                         <div className="flex flex-col sm:flex-row items-center gap-4 w-full xl:w-auto">
-                            {/* --- INPUT DE BÚSQUEDA --- */}
                             <div className="relative w-full sm:w-64">
                                 <Icon icon="solar:magnifer-linear" className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-lg" />
-                                <input 
+                                <input
                                     type="text"
                                     placeholder="Buscar código o nombre..."
                                     value={catalogSearch}
@@ -326,12 +446,11 @@ export default function OperatorRequestPage() {
                                 />
                             </div>
 
-                            {/* --- CONTROLES DE PAGINACIÓN --- */}
                             <div className="flex items-center gap-2 text-gray-600 text-sm font-medium w-full sm:w-auto justify-end">
                                 <div className="flex items-center border border-gray-200 rounded-lg px-3 py-1.5 bg-white shadow-sm">
-                                    <select 
-                                        value={rowsPerPage} 
-                                        onChange={(e) => setRowsPerPage(Number(e.target.value))} 
+                                    <select
+                                        value={rowsPerPage}
+                                        onChange={(e) => setRowsPerPage(Number(e.target.value))}
                                         className="bg-transparent outline-none cursor-pointer text-xs font-bold text-gray-600"
                                     >
                                         <option value={5}>5</option>
@@ -341,9 +460,9 @@ export default function OperatorRequestPage() {
                                     </select>
                                 </div>
                                 <div className="flex items-center gap-1 bg-gray-50 rounded-xl px-2 py-1 border border-gray-200">
-                                    <button 
-                                        onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))} 
-                                        disabled={currentPage === 1} 
+                                    <button
+                                        onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                                        disabled={currentPage === 1}
                                         className="p-1 text-gray-400 hover:text-blue-600 disabled:opacity-30 transition-opacity"
                                     >
                                         <Icon icon="solar:alt-arrow-left-bold" className="text-xl" />
@@ -351,9 +470,9 @@ export default function OperatorRequestPage() {
                                     <span className="text-[11px] font-black text-gray-400 uppercase tracking-widest mx-2 min-w-[40px] text-center">
                                         {currentPage} / {totalPages || 1}
                                     </span>
-                                    <button 
-                                        onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))} 
-                                        disabled={currentPage === totalPages || totalPages === 0} 
+                                    <button
+                                        onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                                        disabled={currentPage === totalPages || totalPages === 0}
                                         className="p-1 text-gray-400 hover:text-blue-600 disabled:opacity-30 transition-opacity"
                                     >
                                         <Icon icon="solar:alt-arrow-right-bold" className="text-xl" />
@@ -376,7 +495,6 @@ export default function OperatorRequestPage() {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-50">
-                                    {/* AQUI SE RENDERIZAN LOS ITEMS DE LA PÁGINA ACTUAL (currentItems) */}
                                     {currentItems.map((product) => (
                                         <tr key={product._id} className="hover:bg-gray-50/50 transition-colors">
                                             <td className="px-4 py-5 font-bold text-gray-700">{product.code}</td>
